@@ -1,0 +1,30 @@
+{
+  "name": "vaultx",
+  "version": "1.0.0",
+  "description": "VaultX • Telegram marketplace and virtual rewards",
+  "main": "server.js",
+  "scripts": {
+    "test": "node tests/core.test.js",
+    "start": "node server.js",
+    "preview": "node server.js --preview",
+    "backup": "node backup.js",
+    "test:ui": "node tests/ui.js",
+    "test:telegram": "node tests/telegram.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "UNLICENSED",
+  "type": "module",
+  "dependencies": {
+    "@fontsource-variable/manrope": "^5.3.2",
+    "@fontsource-variable/space-grotesk": "^5.3.1",
+    "lucide": "^1.94.0"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

@@ -1,0 +1,10 @@
+node_modules/
+*.db*
+.env*
+scratch/
+generated_images/
+shared/
+backups/
+*.zip
+library-files/
+data/
