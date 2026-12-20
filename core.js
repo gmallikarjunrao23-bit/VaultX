@@ -805,8 +805,7 @@ export function action(s, db, key, owner, a, t = Date.now()) {
           "Bundle unavailable or incomplete.",
         );
       const coupon = a.coupon ? byId(u.coupons || [], a.coupon) : null;
-      if (coupon) u.coupons = u.coupons.filter((x) => x !== coupon);
-      for (const k of a.ids) {
+      const lines = a.ids.map((k) => {
         const p = prod(k);
         check(
           p.status === "Published" && !owns(u, p) && p.seller !== u.id,
@@ -821,13 +820,21 @@ export function action(s, db, key, owner, a, t = Date.now()) {
             100,
         );
         total += paid;
+        return { p, paid };
+      });
+      check(total === a.total, "Price changed. Review your order again.");
+      if (total > u.balance)
+        throw Object.assign(new Invalid("Insufficient Vault Coins."), {
+          shortfall: total - u.balance,
+        });
+      if (coupon) u.coupons = u.coupons.filter((x) => x !== coupon);
+      for (const { p, paid } of lines) {
         const tx = ledger(u, -paid, p.name, t, "Order", { product: p.id });
         u.library.unshift({ id: p.id, receipt: tx.id, paid, t });
         u.cart = u.cart.filter((x) => x !== k);
         if (p.seller !== "studio")
           notify(person(p.seller), "New purchase · " + p.name, t, "Store");
       }
-      check(total === a.total, "Price changed. Review your order again.");
       result = "Order complete · Download from your library";
       break;
     }

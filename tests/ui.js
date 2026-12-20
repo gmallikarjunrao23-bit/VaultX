@@ -43,6 +43,20 @@ try {
   await p.waitForSelector(".hero");
   await p.waitForTimeout(500);
   await p.screenshot({ path: "scratch/mobile.png" });
+  store.run((s) => (s.products[0].price = 75));
+  await click("Telegram Reminder Bot");
+  await click("Buy now");
+  await p
+    .getByRole("alert")
+    .filter({ hasText: "You need 25 more VC" })
+    .waitFor();
+  assert.equal(
+    await p.locator("dialog").getByText("Confirm", { exact: true }).count(),
+    0,
+  );
+  await click("Cancel");
+  store.run((s) => (s.products[0].price = 25));
+  await click("Home");
   await click("Claim 10 VC");
   await p.waitForSelector(".muted");
   await click("Telegram Reminder Bot");

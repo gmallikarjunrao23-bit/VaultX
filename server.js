@@ -149,7 +149,8 @@ export const server = createServer(async (req, res) => {
       return res.end(
         JSON.stringify({
           service: "VaultX",
-          bot: botName || undefined, polling: Boolean(lastPoll) && Date.now() - lastPoll < 75000,
+          bot: botName || undefined,
+          polling: Boolean(lastPoll) && Date.now() - lastPoll < 75000,
           mode: preview ? "preview" : configured ? "telegram" : "setup",
         }),
       );
@@ -308,6 +309,7 @@ export const server = createServer(async (req, res) => {
     res.writeHead(400, { "Content-Type": "application/json" });
     res.end(
       JSON.stringify({
+        shortfall: e instanceof Invalid ? e.shortfall : undefined,
         error:
           e instanceof Invalid
             ? e.message

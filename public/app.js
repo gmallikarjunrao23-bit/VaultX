@@ -113,14 +113,31 @@ function modal(name, html) {
   draw();
   if (!dlg.open) dlg.showModal();
 }
-function confirmAction(name, html, fn) {
+function shortage(amount) {
+  const n = fmt(amount);
+  return {
+    en: "Insufficient Vault Coins. You need " + n + " more VC.",
+    te: "వాల్ట్ కాయిన్లు సరిపోవు. ఇంకా " + n + " VC కావాలి.",
+    hi: "वॉल्ट कॉइन कम हैं। आपको " + n + " VC और चाहिए।",
+  }[U.lang];
+}
+function confirmAction(name, html, fn, missing = 0) {
   modal(
     name,
     stack(
       html,
+      '<div class="feedback" role="alert" aria-live="assertive">' +
+        (missing ? esc(shortage(missing)) : "") +
+        "</div>",
       row(
         btn("Cancel", () => dlg.close()),
-        btn("Confirm", fn, "primary"),
+        missing
+          ? link(
+              { en: "Earn VC", te: "VC సంపాదించండి", hi: "VC कमाएँ" }[U.lang],
+              "missions",
+              "primary",
+            )
+          : btn("Confirm", fn, "primary"),
       ),
     ),
   );
@@ -153,7 +170,8 @@ async function api(body = {}, next) {
       return;
     }
     const data = await res.json();
-    if (!res.ok) throw Error(data.error);
+    if (!res.ok)
+      throw Error(data.shortfall ? shortage(data.shortfall) : data.error);
     if (body.op === "download") {
       toast(data.message);
       return;
@@ -170,11 +188,16 @@ async function api(body = {}, next) {
   } catch (e) {
     toast(e.message);
     if (dlg.open) {
-      dlg.querySelector(".error")?.remove();
-      dlg.insertAdjacentHTML(
-        "afterbegin",
-        "<p class=error>" + esc(e.message) + "</p>",
-      );
+      let feedback = dlg.querySelector(".feedback");
+      if (!feedback) {
+        feedback = document.createElement("div");
+        feedback.className = "feedback";
+        feedback.setAttribute("role", "alert");
+        dlg.append(feedback);
+      }
+      feedback.textContent =
+        translations.get(e.message)?.[U?.lang] || e.message;
+      feedback.scrollIntoView({ block: "nearest" });
     }
     if (e.message.includes("Refresh before")) setTimeout(() => api(), 500);
     if (body.op === "box" || body.op === "spin") render();
@@ -872,7 +895,9 @@ function checkout(list, coupon, bundle) {
                 btn("Apply " + c.percent + "% coupon", () => checkout(list, c)),
               ),
             ),
-      small("Confirm to deduct VC and add these files to your library."),
+      total > U.balance
+        ? ""
+        : small("Confirm to deduct VC and add these files to your library."),
     ),
     () =>
       api(
@@ -885,7 +910,11 @@ function checkout(list, coupon, bundle) {
         },
         "library",
       ),
+    Math.max(0, total - U.balance),
   );
+  dlg
+    .querySelector(".feedback:not(:empty)")
+    ?.scrollIntoView({ block: "center" });
 }
 function productPage() {
   let p = product(detail);

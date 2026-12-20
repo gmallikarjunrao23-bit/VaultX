@@ -1162,3 +1162,18 @@ html:not([lang="en"]) .nav {
 .membership small {
   color: #fff9;
 }
+.feedback:empty {
+  display: none;
+}
+.feedback {
+  padding: 12px 14px;
+  color: #ffbaba;
+  background: #401f2c;
+  border: 1px solid #a55063;
+  border-radius: 10px;
+  font-weight: 750;
+}
+.light .feedback {
+  color: #881530;
+  background: #ffedf0;
+}

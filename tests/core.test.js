@@ -460,3 +460,22 @@ test("monthly rank is awarded once, ties share first place", () => {
   assert.equal(get().priorSeasons.length, 1);
   assert.equal(get("3").priorSeasons[0].rank, 1);
 });
+test("checkout reports the full VC shortage without deducting or consuming the coupon", () => {
+  const { get, call, owner } = fixture();
+  owner("code", {
+    code: "SAVE",
+    type: "Coupon",
+    value: "10",
+    limit: 1,
+    days: 1,
+  });
+  call("2", "redeem", { code: "SAVE" });
+  const coupon = get().u.coupons[0].id;
+  assert.throws(
+    () => call("2", "checkout", { ids: ["1", "2"], total: 55, coupon }),
+    (e) => e.shortfall === 5,
+  );
+  assert.equal(get().u.balance, 50);
+  assert.equal(get().u.coupons[0].id, coupon);
+  assert.equal(get().u.library.length, 0);
+});
