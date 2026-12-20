@@ -53,6 +53,7 @@ const esc = (x) =>
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;");
+export let lastPoll = 0;
 export async function startBot(store, owner, branding, settings) {
   const me = await api("getMe", {}),
     recent = new Map();
@@ -287,6 +288,7 @@ export async function startBot(store, owner, branding, settings) {
           timeout: 25,
           allowed_updates: ["message", "callback_query"],
         });
+        lastPoll = Date.now();
         for (const update of updates) {
           try {
             await handle(update);

@@ -18,7 +18,7 @@ import {
   day,
   date,
 } from "./core.js";
-import { startBot, member, deliver } from "./telegram.js";
+import { startBot, member, deliver, lastPoll } from "./telegram.js";
 process.umask(0o077);
 const preview = process.argv.includes("--preview"),
   {
@@ -149,6 +149,7 @@ export const server = createServer(async (req, res) => {
       return res.end(
         JSON.stringify({
           service: "VaultX",
+          bot: botName || undefined, polling: Boolean(lastPoll) && Date.now() - lastPoll < 75000,
           mode: preview ? "preview" : configured ? "telegram" : "setup",
         }),
       );
