@@ -11,3 +11,4 @@ public/*
 !tests/*.js
 
 !artwork.png
+!fonts/

@@ -200,15 +200,15 @@ export async function startBot(store, owner, branding, settings) {
     });
     if (cmd === "/paysupport")
       return send(
-        "⭐ VaultX payment support\nContact @DEVILHASHJ with your receipt ID, Stars amount and date. Never share passwords or verification codes.",
+        "<b>Payment help</b>\nSend @DEVILHASHJ your receipt ID, Stars and date. Never share passwords or codes.",
       );
     if (cmd === "/id") return send("Telegram ID · <code>" + key + "</code>");
     if (u.banned) return send("Contact @DEVILHASHJ");
     if (!u.joined && !["lang", "accept"].includes(op)) {
       return send(
-        "<b>Welcome to " + brand + ", " + esc(u.name) + "!</b>\n\n" +
+        "<b>" + esc(brand) + "</b>  ·  " + esc(u.name) + "\n" +
         (branding?.welcome ? esc(branding.welcome) + "\n" : "") +
-        "Choose a language · భాష · भाषा",
+        "Language  ·  భాష  ·  भाषा",
         [
           [
             cb("English", "lang:en"),
@@ -238,14 +238,14 @@ export async function startBot(store, owner, branding, settings) {
       }
     if (op === "lang") {
       const text = {
-        en: "Share only authorized products. Credits cannot be exchanged for money. We store Telegram ID, profile, files and activity for service and fraud prevention.",
+        en: "Only share files you have rights to. Credits have no cash value.\n\nWe store your Telegram ID, profile, files and activity to run VaultX and prevent fraud.",
         te: "అనుమతి ఉన్న ఫైళ్లను మాత్రమే పంచుకోండి. Creditsకి నగదు విలువ లేదు. సేవలు, మోసాల నివారణ కోసం మీ టెలిగ్రామ్ ఐడీ, ప్రొఫైల్, ఫైళ్లు, కార్యకలాపాలు భద్రపరుస్తాము.",
         hi: "सिर्फ़ अधिकृत फ़ाइलें साझा करें। Credits को नकद में नहीं बदला जा सकता। सेवा और धोखाधड़ी की रोकथाम के लिए हम आपकी टेलीग्राम आईडी, प्रोफ़ाइल, फ़ाइलें और गतिविधि सहेजते हैं।",
       };
       return send("<b>VaultX · Terms</b>\n" + text[arg] + "\n@DEVILHASHJ", [
         [
           cb(
-            { en: "Accept & continue", te: "అంగీకరిస్తున్నాను", hi: "स्वीकार करें" }[
+            { en: "Accept", te: "అంగీకరిస్తున్నాను", hi: "स्वीकार करें" }[
               arg
             ],
             "accept:" + arg,
@@ -264,7 +264,7 @@ export async function startBot(store, owner, branding, settings) {
               rev: u.rev,
               accept: true,
               lang: arg,
-            }) + "\nChoose Buy Files to browse the store.";
+            });
         if (op === "daily")
           note = action(s, db, key, owner, { op, rev: +arg, id: "all" });
         return snapshot(s, key, owner);
@@ -325,11 +325,11 @@ export async function startBot(store, owner, branding, settings) {
           ],
         );
       if (e instanceof Invalid)
-        return send("<b>VaultX</b>  ·  " + esc(e.message), [[cb("Home", "home")]]);
+        return send(esc(e.message), [[cb("Home", "home")]]);
       console.error("Bot action failed", update.update_id);
       return send(
-        "Could not finish this step. Check My Files or My Sales before trying again.",
-        [[cb("Main Menu", "home")]],
+        "Action failed. Check My files or My sales before retrying.",
+        [[cb("Home", "home")]],
       );
     }
   }

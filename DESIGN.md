@@ -20,3 +20,13 @@ The four panels of artwork.png are original renders for home, movies, credits an
 - [python-telegram-bot](https://github.com/python-telegram-bot/python-telegram-bot/blob/master/examples/inlinekeyboard2.py) for callback acknowledgement and navigation
 - [grammY](https://grammy.dev/plugins/menu) for dealing with outdated menus
 - [python-telegram-bot-pagination](https://github.com/ksinn/python-telegram-bot-pagination) for pagination patterns
+
+## Type and controls
+
+[Outfit](https://github.com/google/fonts/tree/main/ofl/outfit) sets the large display titles. [Space Grotesk](https://github.com/google/fonts/tree/main/ofl/spacegrotesk) sets the wordmark and tagline. Both fonts and their SIL Open Font Licenses are in fonts/. The build checks font selection before rendering. Telegram renders the remaining text using its own fonts.
+
+The keyboard pairs store sections, saved purchases, credit actions, seller tools and help. It accepts older reply labels during the transition. Price and action stay together for payments. Details longer than 240 characters use Telegram's expandable quotes. Wallet history, receipts and sharing controls are available on demand.
+
+- [GOV.UK button guidance](https://github.com/alphagov/govuk-design-system/blob/main/src/components/button/index.md) informed the sentence case labels and explicit destructive actions.
+- [Carbon button guidance](https://github.com/carbon-design-system/carbon-website/blob/main/src/pages/components/button/usage.mdx) informed action wording and hierarchy.
+- [Telegram keyboard buttons](https://core.telegram.org/bots/api#keyboardbutton) and [inline controls](https://core.telegram.org/bots/api#inlinekeyboardbutton) define available styling and clipboard actions.

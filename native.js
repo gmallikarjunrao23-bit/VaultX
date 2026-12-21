@@ -25,8 +25,8 @@ const button = (text, callback_data, style = "primary") => ({
 const green = (name, data) => button(name, data, "success");
 const red = (name, data) => button(name, data, "danger");
 const cancel = [red("Cancel", "home")];
-const home = [button("Main Menu", "home")];
-const menu = [
+const home = [button("Home", "home")];
+const legacyMenu = [
   [["market", "Buy Files", "success"]],
   [
     ["movies", "🎬 Movies", "success"],
@@ -51,11 +51,33 @@ const symbols = {
   daily: "🎁", refer: "🤝", sell: "📤", seller: "📊", support: "💬",
 };
 const labelFor = (p, label) => symbols[p] ? symbols[p] + " " + label : label;
+// Accept keyboards left open by older clients. Send only the new labels.
+const menu = [
+  [["market","Buy files","success"], ["movies","Movies","success"]],
+  [["library","My files"], ["myMovies","My movies"]],
+  [["wallet","Credits"], ["daily","Daily bonus"]],
+  [["sell","Sell a file"], ["seller","My sales"]],
+  [["refer","Invite"], ["support","Help"]],
+];
+const compact = (s, limit = 26) => {
+  const glyphs = Array.from(String(s).replace(/\s+/g," ").trim());
+  return glyphs.length > limit ? glyphs.slice(0,limit-1).join("")+"…" : glyphs.join("");
+};
 const cardRoutes = new Set([
   "market", "movies", "myMovies", "library", "wallet", "stars", "daily",
   "refer", "sell", "seller", "support", "queue", "admin"
 ]);
-const progress = (step, total) => "▰".repeat(step) + "▱".repeat(total - step);
+const categoryNames = {
+  "Telegram Bots":"Bots", "Website Templates":"Websites", "Source Codes":"Code",
+  "Python Projects":"Python", "College Projects":"College", "Educational Resources":"Education",
+  "Automation Tools":"Automation", "UI/UX Designs":"UI design", "Graphics and Assets":"Graphics",
+  "Digital Templates":"Templates", "Developer Resources":"Developer", "Other Digital Products":"Other",
+};
+function pairs(items) {
+  const rows = [];
+  for (let i=0;i<items.length;i+=2) rows.push(items.slice(i,i+2));
+  return rows;
+}
 const keys = {
   start: "home",
 
@@ -78,29 +100,42 @@ export const commands = Object.entries({
   files: "Buy files",
   movies: "Browse movies",
   sell: "Sell a file",
-  history: "My selling history",
-  library: "Download my files",
+  history: "My sales",
+  library: "My files",
   wallet: "My credits",
-  buy: "Buy credits with Stars",
-  daily: "Claim daily bonus",
+  buy: "Buy credits",
+  daily: "Daily bonus",
 
-  cancel: "Cancel and go back",
+  cancel: "Cancel",
   help: "Get help",
-  paysupport: "Get help with a payment",
+  paysupport: "Payment help",
 }).map(([command, description]) => ({ command, description }));
 const status = (p) =>
   ({
     Draft: "Not listed",
-    Pending: "Waiting for approval",
-    "Under Review": "Admin is checking your file",
-    Published: "Approved · Reward paid",
-    Rejected: "Not approved",
-    "Changes Required": "Please edit your file",
-    Archived: "No longer listed",
+    Pending: "Pending",
+    "Under Review": "In review",
+    Published: "Approved",
+    Rejected: "Rejected",
+    "Changes Required": "Edit needed",
+    Archived: "Hidden",
   })[p.status] || p.status;
+const description = value => value.length > 240
+  ? "<blockquote expandable>"+escape(value)+"</blockquote>" : escape(value);
+function activity({op, id, field, name, value, amount, reason, receipt}) {
+  const action = ({
+    movieAdd:"Movie added", movieVisibility:"Movie visibility", movieRate:"Movie price",
+    rate:"Credit rate", stars:"Stars rate", adjust:"Balance change", member:"Member access",
+    toggle:"Store setting", archive:"Listing visibility", price:"Price", replace:"File replaced",
+    role:"Role", refund:"Refund", broadcast:"Broadcast", stop:"Broadcast stopped", pause:"Store status",
+    channel:"Channel",
+  })[op] || op;
+  return compact([action,id,name,field,value,amount,receipt,reason]
+    .filter(x=>x!==undefined && x!==null && x!=="").join(" · "),98);
+}
 const details = (p) =>
   "<b>📄  " + escape(p.name) + "</b>\n" + escape(p.category) + "\n\n" +
-  escape(p.description.slice(0, 1800)) +
+  description(p.description.slice(0, 1800)) +
   "\n\n<blockquote><b>File</b>   ·   " +
   escape(p.file) +
   "\nStore price   ·   " +
@@ -116,13 +151,13 @@ const movieCard = (x) =>
   "<b>" +
   escape(x.name) +
   "</b>" +
-  (x.description ? "\n\n" + escape(x.description) : "");
+  (x.description ? "\n\n" + description(x.description) : "");
 const movieSteps = ["Title", "Poster", "Description", "Movie file"];
 const movieInstructions = [
-  "Send the movie title (up to 80 characters).",
-  "Send the poster as a photo, not as a document.",
-  "Send a short description (up to 650 characters).",
-  "Send a Telegram video or an MP4/MKV video document.",
+  "Send a title (max 80 characters).",
+  "Send the poster as a photo.",
+  "Describe the movie in up to 650 characters.",
+  "Send a video or MP4/MKV file.",
 ];
 const publicFile = (p) => p.status === "Published";
 const allowed = (p) => ["Pending", "Under Review"].includes(p.status);
@@ -139,7 +174,7 @@ function pageRows(items, n, build, route) {
   );
   const rows = items.slice(page * 6, page * 6 + 6).map((x) => [build(x)]);
   const nav = [];
-  if (page) nav.push(button("‹ Previous", route + ":" + (page - 1)));
+  if (page) nav.push(button("‹ Prev", route + ":" + (page - 1)));
   if (items.length > (page + 1) * 6)
     nav.push(button("Next ›", route + ":" + (page + 1)));
   if (nav.length) rows.push(nav);
@@ -172,12 +207,12 @@ export async function notifyFile(store, api, owner, user, op, id) {
           (publicFile(p)
             ? "✅ Approved. " +
               p.ask +
-              " credits added to your wallet. Buyers can now find this file in Buy Files."
+              " credits added."
             : status(p)) +
           "\n" +
           escape(p.reason),
         reply_markup: {
-          inline_keyboard: [[button("My Sales", "seller")]],
+          inline_keyboard: [[button("My sales", "seller")]],
         },
       };
     }
@@ -228,14 +263,14 @@ export async function native({
   const choice = !q && current?.find((b) => b.text === m.text)?.data;
   const [selection, id, price, revision] = (choice || q?.data || "").split(":");
   if (choice) arg = id;
-  const entry = menu
+  const entry = [...menu, ...legacyMenu]
     .flat()
-    .find(([p, name]) => [name, translate(p, name), labelFor(p, translate(p, name))].includes(m.text));
+    .find(([p, name]) => [name, translate(p, name), translate(p, name).replace(/^🎬\s*/, ""), labelFor(p, translate(p, name))].includes(m.text));
   const route = q
     ? op
     : choice
       ? selection
-      : ["Admin Panel","⚙️ Admin Panel"].includes(m.text)
+      : ["Admin Panel","⚙️ Admin Panel","Admin"].includes(m.text) && reviewer
         ? "admin"
         : cmd?.startsWith("/") && Object.hasOwn(keys, cmd.slice(1))
           ? keys[cmd.slice(1)]
@@ -251,8 +286,7 @@ export async function native({
       !!current);
   const card = cardRoutes.has(route) ? route :
     ({movieList:"movies", item:"market", ledger:"wallet", mine:"seller",
-      a_movies:"movies", a_files:"market", a_payments:"stars", a_rates:"wallet",
-      a_settings:"admin", a_users:"admin", a_log:"admin", review:"queue"})[route];
+      a_movies:"movies", review:"queue"})[route];
   if (card && !usingPanel) {
     const post = send;
     send = (text, rows, photo) => post(text, rows, photo, card);
@@ -271,7 +305,7 @@ export async function native({
               : b.callback_data;
           let label = route === "admin" && data === "home" ? "‹ Back" : b.text;
           if (data === "admin" && label === "Admin Panel")
-            label = "‹ Back to Admin";
+            label = "‹ Admin";
           const base = label;
           for (let i = 2; actions.some((a) => a.text === label); i++)
             label = base + " (" + i + ")";
@@ -302,13 +336,20 @@ export async function native({
       if (value) s.chat[key] = value;
       else delete s.chat[key];
     });
-  const show = (text, ...rows) => send(text, [...rows, home]);
+  const show = (text, ...rows) => {
+    // Keep navigation on one row where there is room for a second short action.
+    const last = rows.at(-1);
+    const dest = last?.length===1 && last[0].callback_data;
+    if (dest && /^(admin|market|movies|myMovies|wallet|support|seller|queue|find|sell)$/.test(dest))
+      return send(text,[...rows.slice(0,-1),[...last,...home]]);
+    return send(text,[...rows,home]);
+  };
   const purchases = u.library.filter(l => !l.refunded);
   const films = purchases.filter(l => l.kind === "movie").length;
+  const units = (number, word) => number+" "+word+(number===1 ? "" : "s");
   const menuTitle =
-    "<b>Welcome, " + escape(u.name) + "</b>  ·  <code>" + u.id + "</code>\n\n" +
-    "<blockquote>✦ <b>Credits: " + u.balance + "</b>\n" +
-    "Files  " + (purchases.length-films) + "     ·     Movies  " + films + "</blockquote>";
+    "<b>" + escape(compact(u.name,24)) + "</b>  ·  <b>" + units(u.balance,"credit") + "</b>" +
+    "\n" + units(purchases.length-films,"file") + "  ·  " + units(films,"movie");
   if (
     flow &&
     route &&
@@ -321,19 +362,18 @@ export async function native({
     });
     const keyboard = menu.map((row) =>
       row.map(([p, name, style]) => ({
-        text: labelFor(p, translate(p, name)),
+        text: translate(p, name).replace(/^🎬\s*/, ""),
         style: style || "primary",
       })),
     );
     if (state.admin?.perms.includes("review"))
-      keyboard.push([{ text: "⚙️ Admin Panel", style: "success" }]);
+      keyboard.push([{ text: "Admin", style: "success" }]);
     if (q)
       await api("deleteMessage", {
         chat_id: key,
         message_id: m.message_id,
       }).catch(() => {});
-    const greeting = menuTitle + (note ? "\n" + escape(note) : "") +
-      "\n<i>Choose from the keyboard below.</i>";
+    const greeting = menuTitle + (note ? "\n" + escape(note) : "");
     if (sendKeyboard) return sendKeyboard(greeting, keyboard, undefined, "home");
     return api("sendMessage", {
       chat_id: key, text: greeting, parse_mode: "HTML",
@@ -347,31 +387,28 @@ export async function native({
     check(index >= 0, "Movie unavailable. Open Movies to refresh.");
     if (mine || route === "movieList" || !list.length || (route === "movies" && arg !== undefined)) {
       return show(
-        (mine ? "<b>My Movies</b>  ·  "+list.length+" saved"
-          : "<b>All titles</b>  ·  " + state.moviePrice + " credits each") +
-        "\n\n" + (list.length ? (mine ? "Choose a movie to watch again for free." : "Choose a title to see its poster and story.")
-          : mine ? "Movies you buy will appear here." : "No movies available yet."),
-        ...pageRows(list,arg,x=>button(x.name+(owned(x.id) ? " · Watch" : ""),
+        list.length ? (mine ? "<b>"+list.length+" saved</b>" : "<b>"+state.moviePrice+" credits each</b>")
+          : mine ? "No purchases yet." : "No movies yet.",
+        ...pageRows(list,arg,x=>button(compact(x.name,30)+(owned(x.id) ? " · Watch" : ""),
           (mine ? "movieGet:" : "movie:")+x.id),mine ? "myMovies" : "movieList"),
-        [button(mine ? "Browse movies" : "My Movies",mine ? "movies" : "myMovies")],
+        [button(mine ? "Movies" : "My movies",mine ? "movies" : "myMovies")],
       );
     }
     const movie = list[index], code = movie.id;
     const amount = state.moviePrice, short = amount - u.balance;
     const unlocked = owned(code);
     return send(
-      "<b>🎬  " + (index+1) + " / " + list.length + "</b>    " + movieCard(movie) +
-      "\n\n<blockquote>" + (unlocked ? "✓ <b>Saved in My Movies</b>\nWatch again for free."
-        : "<b>" + amount + " credits</b>   ·   You have " + u.balance +
-          "\n" + (short > 0 ? "You need " + short + " more credits." :
-            "After purchase  ·  " + (-short) + " credits left")) + "</blockquote>",
+      movieCard(movie) + "\n\n" +
+      (unlocked ? "<b>✓ Purchased</b>" :
+        "<b>" + amount + " credits</b>  ·  Balance " + u.balance +
+        (short > 0 ? "\nYou need " + short + " more credits." : "")),
       [
-        unlocked ? [green("▶ Watch now","movieGet:"+code)] :
-          short > 0 ? [state.starRate ? green("⭐ Buy credits","stars") : button("My Credits","wallet"),
+        unlocked ? [green("Watch","movieGet:"+code)] :
+          short > 0 ? [state.starRate ? green("Buy credits","stars") : button("Credits","wallet"),
             button("Daily bonus","daily:"+u.rev)] :
-          [green("Confirm · " + amount + " credits","movieBuy:"+code+":"+amount+":"+u.rev)],
+          [green("Pay " + amount + " credits","movieBuy:"+code+":"+amount+":"+u.rev)],
         browse(list,index,"movie","movieList","All titles"),
-        [button("My Movies","myMovies"),...home],
+        [button("My movies","myMovies"),...home],
       ], movie.poster,
     );
   }
@@ -394,27 +431,27 @@ export async function native({
       });
     } catch {
       return show(
-        "Delivery failed. Try again or contact support. You won’t be charged again.",
-        [button("Retry", "movieGet:" + id), button("Support", "support")],
+        "Delivery failed. Retry at no extra cost.",
+        [button("Retry", "movieGet:" + id), button("Help", "support")],
       );
     }
     return show(
       route === "movieBuy"
-        ? "Paid " + price + " credits. Saved in My Movies."
+        ? "Paid " + price + " credits. Saved in My movies."
         : "Movie sent.",
       usingPanel
-        ? [button("Manage movies", "a_movies")]
-        : [button("My Movies", "myMovies")],
+        ? [button("Movies", "a_movies")]
+        : [button("My movies", "myMovies")],
     );
   }
   if (route === "support")
     return show(
-      "<b>How can we help?</b>\n\n<blockquote>VaultX Support  ·  " +
+      "<b>" +
         escape(branding?.support || "@DEVILHASHJ") +
-        "\nYour ID  ·  <code>" + u.id + "</code></blockquote>\nFor order help, include your receipt ID.",
+        "</b>  ·  <code>" + u.id + "</code>\nFor orders, include the receipt ID.",
       [
         {
-          text: "Message Support",
+          text: "Message support",
           style: "success",
           url: "https://t.me/" + (branding?.support || "@DEVILHASHJ").slice(1),
         },
@@ -425,33 +462,27 @@ export async function native({
       0,
       Math.min(Math.floor((u.history.length - 1) / 6), Number(arg) || 0),
     );
-    return show(
-      "<b>Available balance</b>\n<blockquote>✦ <b>" +
-        u.balance +
-        " credits</b>   ·   <code>" +
-        u.id +
-        "</code></blockquote>\n<b>Activity</b>  ·  " + (page+1) + " / " + Math.max(1,Math.ceil(u.history.length/6)) + "\n\n" +
-        (!u.history.length ? "No transactions yet." : "") +
-        u.history
-          .slice(page * 6, page * 6 + 6)
-          .map(
-            (x) =>
-              "<b>"+(x.amount > 0 ? "+" : "") + x.amount + "</b>  ·  " +
-              escape(x.reason.slice(0, 50)) + "\n" +
-              new Date(x.t).toISOString().slice(0,10) + "   ·   <code>" + x.id + "</code>",
-          )
-          .join("\n\n"),
-      ...(state.starRate ? [[green("Buy Credits · ⭐", "stars")]] : []),
-      ...(page ? [[button("Newer", "ledger:" + (page - 1))]] : []),
-      ...(u.history.length > (page + 1) * 6
-        ? [[button("Older", "ledger:" + (page + 1))]]
-        : []),
+    const pages = Math.max(1, Math.ceil(u.history.length/6));
+    const pager = [];
+    if (page) pager.push(button("‹ Newer","ledger:"+(page-1)));
+    if (page+1 < pages) pager.push(button("Older ›","ledger:"+(page+1)));
+    if (route === "wallet") return show(
+      "<b>" + units(u.balance,"credit") + "</b>  ·  <code>" + u.id + "</code>",
+      [...(state.starRate ? [green("Buy credits","stars")] : []), button("History","ledger:0")],
+    );
+    return send(
+      "<b>History</b>" + (pages>1 ? "  ·  "+(page+1)+"/"+pages : "") + "\n\n" +
+      (u.history.slice(page*6,page*6+6).map(x =>
+        "<b>"+(x.amount>0 ? "+" : "")+x.amount+"</b>  "+escape(compact(x.reason,38))+
+        "\n"+new Date(x.t).toISOString().slice(0,10)+"  ·  <code>"+x.id+"</code>"
+      ).join("\n\n") || "No transactions yet."),
+      [...(pager.length ? [pager] : []), [button("‹ Credits","wallet"),...home]],
     );
   }
   if (route === "stars")
     return show(
       state.starRate
-        ? "<b>Choose a pack</b>\n<blockquote>100 credits  ·  " + state.starRate + " ⭐</blockquote>\nPay with Telegram Stars. Credits work only in VaultX."
+        ? "Pay with Telegram Stars. Credits work only in VaultX."
         : "Credit purchases are paused.",
       ...(state.starRate
         ? [100, 500, 1000].map((n) => [
@@ -472,20 +503,19 @@ export async function native({
       start_parameter: "credits",
     });
   }
-  if (route === "refer")
+  if (route === "refer") {
+    const url = "https://t.me/"+me.username+"?start="+u.id;
+    const count = u.history.filter(h=>h.kind==="Referral").length;
     return show(
-      "<b>Your invites</b>\n<blockquote>Qualified invites: " +
-        u.history.filter((h) => h.kind === "Referral").length +
-        "  ·  Up to 10 per day</blockquote>\nEarn " +
-        state.config.referral +
-        " credits when a friend checks in twice, at least 24 hours after joining.\n\nhttps://t.me/" +
-        me.username +
-        "?start=" +
-        u.id,
+      "<b>"+state.config.referral+" credits per friend</b>  ·  "+count+" referrals\n"+
+      "Friends must check in twice, with 24h since joining. Up to 10 per day.",
+      [{text:"Share",style:"success",url:"https://t.me/share/url?url="+encodeURIComponent(url)},
+       {text:"Copy link",style:"primary",copy_text:{text:url}}],
     );
+  }
   if (route === "daily")
-    return show("✅ <b>" + escape(note || run({ op: "daily" })) + "</b>\n\nNext bonus at <b>00:00 UTC</b>.", [
-      button("My Credits", "wallet"),
+    return show("<b>" + escape(note || run({ op: "daily" })) + "</b>\nNext bonus at 00:00 UTC.", [
+      button("Credits", "wallet"),
     ]);
   if (route === "find") {
     save({ type: "search" });
@@ -510,7 +540,7 @@ export async function native({
       ...list
         .slice(0, 15)
         .map((p) => [
-          button(p.name + " · " + p.current + " credits", "item:" + p.id),
+          button(compact(p.name,21) + " · " + p.current + " credits", "item:" + p.id),
         ]),
       [button("Search again", "find")],
     );
@@ -534,42 +564,30 @@ export async function native({
       .reverse();
     if (route === "queue")
       check(state.admin?.perms.includes("review"), "Admin access required.");
-    const title = {
-      market: "Buy Files",
-      library: "My Files",
-      seller: "My Sales",
-      queue: "Files to review",
+    const pages = Math.ceil(list.length/6);
+    const page = Math.min(pages,1+Math.max(0,Math.floor(Number(arg)||0)));
+    const summary = list.length ? {
+      market: u.balance+" credits",
+      library: list.length+" saved",
+      queue: list.length+" pending",
+      seller: list.length+" submitted",
+    }[route] : {
+      market: "No files yet.",
+      library: "No purchases yet.",
+      queue: "No pending files.",
+      seller: "No submissions yet.",
     }[route];
     return show(
-      `<b>${title}</b>  ·  ${list.length}` +
-        (list.length > 6 ? "    /    Page "+(Math.max(0,Math.min(Math.ceil(list.length/6)-1,Number(arg)||0))+1)+" of "+Math.ceil(list.length/6) : "") +
-        (list.length ? "\n\n" + ({
-          market: "<blockquote>✦ <b>"+u.balance+" credits available</b></blockquote>Choose a file to see what’s inside.",
-          library: "Tap a file to download it again for free.",
-          queue: "Check the file before approving payment.",
-          seller: "Select a file to check its review."
-        })[route] : "\n\n" + ({
-          market: "No files are available yet.",
-          library: "Your purchases will appear here.",
-          queue: "All caught up. No files need review.",
-          seller: "Use Sell Your File to send your first upload."
-        })[route]),
+      "<b>"+summary+"</b>" + (pages>1 ? "  ·  "+page+"/"+pages : ""),
       ...pageRows(
         list,
         arg,
         (p) =>
           button(
-            p.name.slice(0, 34) +
-              " · " +
-              (route === "seller"
-                ? status(p)
-                : route === "market"
-                  ? owned(p.id)
-                    ? "Owned"
-                    : p.current + " credits"
-                  : route === "queue"
-                    ? p.ask + " credits"
-                    : "Download"),
+            route === "library" ? "↓  "+compact(p.name,30) :
+            compact(p.name,21)+"  ·  "+(route === "seller" ? status(p)
+              : route === "queue" ? p.ask+" credits"
+              : owned(p.id) ? "Owned" : p.current ? p.current+" credits" : "Free"),
             { market: "item", library: "get", seller: "mine", queue: "review" }[
               route
             ] +
@@ -579,10 +597,10 @@ export async function native({
         route,
       ),
       ...(route === "market"
-        ? [[button("Search files", "find")]]
+        ? [[button("Search", "find")]]
         : route === "queue"
           ? [[button("Admin Panel", "admin")]]
-          : []),
+          : !list.length ? [[button(route==="seller" ? "Sell a file" : "Buy files", route==="seller" ? "sell" : "market")]] : []),
     );
   }
   if (route === "item") {
@@ -595,7 +613,7 @@ export async function native({
         : u.balance < p.current
           ? [
               [
-                ...(state.starRate ? [button("⭐ Buy credits", "stars")] : []),
+                ...(state.starRate ? [button("Buy credits", "stars")] : []),
                 button("Daily bonus", "daily:" + u.rev),
               ],
             ]
@@ -603,8 +621,8 @@ export async function native({
               [
                 green(
                   p.current
-                    ? "Confirm purchase · " + p.current + " credits"
-                    : "Get free file",
+                    ? "Pay " + p.current + " credits"
+                    : "Get file",
                   "pay:" + id + ":" + p.current + ":" + u.rev,
                 ),
               ],
@@ -615,10 +633,10 @@ export async function native({
       p.file?.includes(".") && p.file.split(".").at(-1).toUpperCase(),
       p.bytes && (p.bytes >= 1048576 ? (p.bytes/1048576).toFixed(1)+" MB" :
         Math.ceil(p.bytes/1024)+" KB")].filter(Boolean);
-    const cost = owned(id) ? "✓ In My Files" : p.current ? p.current+" credits" : "Free";
+    const cost = owned(id) ? "✓ Purchased" : p.current ? p.current+" credits" : "Free";
     return show(
-      "<b>📁  " + escape(p.name) + "</b>\n" + escape(meta.join("  ·  ")) +
-      "\n\n" + escape(p.description) +
+      "<b>" + escape(p.name) + "</b>\n" + escape(meta.join("  ·  ")) +
+      "\n\n" + description(p.description) +
       "\n\n<blockquote><b>" + cost + "</b>   ·   Balance " + u.balance +
       (u.balance < p.current && !owned(id) ? "\nYou need "+(p.current-u.balance)+" more credits." : "") +
       "</blockquote>\n<b>License</b>  ·  " + escape(p.license),
@@ -645,17 +663,17 @@ export async function native({
       await deliver(key, ...data);
     } catch {
       return show(
-        "Could not send the file. Try again below. You will not be charged again.",
+        "Delivery failed. Retry at no extra cost.",
         [button("Retry download", "get:" + id)],
       );
     }
     return show(
       route === "pay"
-        ? "✅ <b>Saved in My Files</b>\n\n" + escape(p.name) + "\n<blockquote>Paid   ·   " + price + " credits\nReceipt   ·   <code>" + receipt + "</code></blockquote>"
+        ? "✅ <b>Saved in My files</b>\n\n" + escape(p.name) + "\n<blockquote>Paid   ·   " + price + " credits\nReceipt   ·   <code>" + receipt + "</code></blockquote>"
         : "📁 <b>File sent</b>" + (receipt ? "\nReceipt   ·   <code>" + receipt + "</code>" : ""),
       usingPanel
         ? [button("Admin Panel", "admin")]
-        : [button("Buy Files", "market")],
+        : [button("Buy files", "market")],
     );
   }
   if (route === "admin" && key !== owner) {
@@ -670,7 +688,7 @@ export async function native({
       (!route && flow?.type === "input"))
   ) {
     const back = [button("Admin Panel", "admin")];
-    const panel = (text, ...rows) => send("<b>VaultX</b>  /  <i>Admin</i>\n\n" + text, [...rows, back, home]);
+    const panel = (text, ...rows) => send(text, [...rows, [...back, ...home]]);
     const ask = (label, a) => {
       save({ type: "input", a });
       return send(label, [cancel]);
@@ -678,7 +696,7 @@ export async function native({
     const confirm = (label, a) => {
       const nonce = randomUUID();
       save({ type: "confirm", a, nonce, expires: Date.now() + 300000 });
-      return send("🔐 <b>Confirm change</b>\n\n<blockquote>" + escape(label) + "</blockquote>\n<i>Expires in 5 minutes.</i>", [
+      return send("<b>" + escape(label) + "</b>\n<i>Expires in 5 minutes</i>", [
         [green("Confirm", "commit:" + nonce), ...cancel],
       ]);
     };
@@ -730,31 +748,27 @@ export async function native({
         .flatMap((v) => v.library)
         .filter((l) => l.paid && !l.refunded);
       return show(
-        "<b>" + (s.maintenance ? "🔴 Store paused" : "🟢 Store open") + "</b>\n\n" +
-        "<blockquote><b>Community</b>\n" + users.length + " members   ·   " +
-          users.reduce((n,v)=>n+v.balance,0) + " credits\n\n<b>Store</b>\n" +
-          active.filter(publicFile).length + " files   ·   " +
-          s.movies.filter(x=>!x.hidden).length + " movies\n\n<b>Sales</b>\n" +
-          orders.length + " paid orders   ·   " +
-          orders.reduce((n,l)=>n+l.paid,0) + " credits spent</blockquote>\n" +
-        "<b>Review queue</b>  ·  " + state.products.filter(allowed).length + " waiting",
+        "<b>" + (s.maintenance ? "🔴 Paused" : "🟢 Open") + "</b>  ·  " + units(users.length,"member") + "\n" +
+        units(active.filter(publicFile).length,"file") + "  ·  " + units(s.movies.filter(x=>!x.hidden).length,"movie") + "\n" +
+        "<blockquote>" + units(orders.length,"order") + "  ·  " + orders.reduce((n,l)=>n+l.paid,0) + " credits spent\n" +
+        users.reduce((n,v)=>n+v.balance,0) + " credits in wallets</blockquote>",
         [
           green(
-            "Review files · " + state.products.filter(allowed).length,
+            "Reviews · " + state.products.filter(allowed).length,
             "queue",
           ),
         ],
-        [button("Manage files", "a_files"), green("Add file", "sell")],
+        [button("Files", "a_files"), green("Add file", "sell")],
         [
-          button("Manage movies", "a_movies"),
+          button("Movies", "a_movies"),
           green("Upload movie", "a_uploadMovie"),
         ],
         [button("Members", "a_users"), button("Payments", "a_payments")],
         [
           button("Credit rates", "a_rates"),
-          button("Store settings", "a_settings"),
+          button("Settings", "a_settings"),
         ],
-        [button("Announcements", "a_news"), button("Admin history", "a_log")],
+        [button("Broadcasts", "a_news"), button("Activity", "a_log")],
       );
     }
     if (route === "a_movies")
@@ -766,19 +780,19 @@ export async function native({
           " titles",
         [
           green("Upload movie", "a_uploadMovie"),
-          button("Set movie price", "a_movieRate"),
+          button("Set price", "a_movieRate"),
         ],
         ...pageRows(
           s.movies,
           arg,
           (x) =>
-            button(x.name + (x.hidden ? " · Hidden" : ""), "a_movie:" + x.id),
+            button(compact(x.name,26) + (x.hidden ? " · Hidden" : ""), "a_movie:" + x.id),
           "a_movies",
         ),
       );
     if (route === "a_movieRate")
       return ask(
-        "Set one price for all movies in credits (1–1000000). Existing purchases stay unlocked.",
+        "Price per movie in credits (1–1,000,000)?\nPast purchases stay unlocked.",
         { op: "movieRate", field: "Movie price" },
       );
     const movieStep = (step, draft = {}) => {
@@ -791,11 +805,11 @@ export async function native({
       };
       save({ type: "input", a });
       return send(
-        "🎬 <b>Upload movie · " +
+        "<b>" +
           (step + 1) +
           "/4 · " +
           movieSteps[step] +
-          "</b>\n" + progress(step+1,4) + "\n\n" +
+          "</b>\n" +
           (a.name ? escape(a.name) + "\n" : "") +
           movieInstructions[step],
         [[...(step ? [button("‹ Back", "a_movieBack")] : []), ...cancel]],
@@ -833,7 +847,7 @@ export async function native({
             button("Preview movie", "a_previewMovie:" + id),
             button(label, "a_hideMovie:" + id, x.hidden ? "success" : "danger"),
           ],
-          [button("Manage movies", "a_movies")],
+          [button("Movies", "a_movies")],
           back,
           home,
         ],
@@ -842,7 +856,7 @@ export async function native({
     }
     if (route === "a_rates")
       return panel(
-        "<b>Free credits</b>\nTap a rate to change it. Set Stars to 0 to pause purchases.",
+        "<b>Credit rates</b>",
         ...Object.entries({
           welcome: "Welcome",
           daily: "Daily bonus",
@@ -855,7 +869,7 @@ export async function native({
     if (route === "a_rate")
       return ask(
         id === "stars"
-          ? "How many Stars for 100 credits? (0–1000)"
+          ? "Stars per 100 credits (1–1000)? Send 0 to pause."
           : "How many credits for " + id + "? (0–10000)",
         { op: id === "stars" ? "stars" : "rate", field: id },
       );
@@ -898,7 +912,7 @@ export async function native({
       );
     if (route === "a_channel")
       return ask(
-        "Send a public @channel where this bot is admin, or off to clear the extra channel. Hosting settings stay unchanged.",
+        "Send a public @channel where the bot is admin. Send off to remove the extra channel.",
         { op: "channel" },
       );
     if (route === "a_news")
@@ -928,7 +942,7 @@ export async function native({
       return confirm("Stop remaining deliveries?", { op: "stop", id });
     if (route === "a_write")
       return ask(
-        "Send the announcement (up to 1,000 characters). You can review it before sending.",
+        "Write a message (max 1,000 characters). You’ll see a preview.",
         { op: "broadcast" },
       );
     if (route === "a_files")
@@ -939,7 +953,7 @@ export async function native({
           arg,
           (p) =>
             button(
-              p.name.slice(0, 40) +
+              compact(p.name,22) +
                 " · " +
                 (publicFile(p) ? p.current + " credits" : "Hidden"),
               "a_file:" + p.id,
@@ -977,7 +991,7 @@ export async function native({
       return ask(
         "Send the new version of " +
           p.name +
-          " as a document up to 5 MB. Existing buyers will receive this version on their next download.",
+          " as a document (max 5 MB). Buyers get the new version.",
         { op: "replace", id, updated: p.updated },
       );
     }
@@ -999,7 +1013,7 @@ export async function native({
         ...pageRows(
           users.reverse(),
           arg,
-          (v) => button(v.name + " · " + v.id, "a_user:" + v.id),
+          (v) => button(compact(v.name,18) + " · " + v.id, "a_user:" + v.id),
           route,
         ),
       );
@@ -1021,10 +1035,10 @@ export async function native({
           " · " +
           (v.role || "Customer"),
         [
-          button("Orders & refunds", "a_orders:" + id),
+          button("Orders", "a_orders:" + id),
           button("Credit history", "a_history:" + id),
         ],
-        [button("Correct balance", "a_adjust:" + id)],
+        [button("Edit balance", "a_adjust:" + id)],
         ...(v === s.users[key]
           ? []
           : [
@@ -1061,17 +1075,14 @@ export async function native({
       );
     if (route === "a_member")
       return confirm(
-        id +
-          " · Set " +
-          price +
-          " to " +
-          (!member(id)[price] ? "yes" : "no") +
-          "?",
+        ({frozen: member(id).frozen ? "Unfreeze credits for " : "Freeze credits for ",
+          suspended: member(id).suspended ? "Allow sales by " : "Block sales by ",
+          banned: member(id).banned ? "Unban " : "Ban "})[price] + id + "?",
         { op: "member", id, field: price },
       );
     if (route === "a_adjust")
       return ask(
-        "Send a signed amount and the reason, e.g. -5 Duplicate payment.",
+        "Send the change and reason, e.g. -5 Duplicate payment.",
         { op: "adjust", id },
       );
     if (route === "a_orders") {
@@ -1141,7 +1152,7 @@ export async function native({
                   (history
                     ? x.id + " · " + x.reason.slice(0, 70) + " · " + x.amount
                     : route === "a_log"
-                      ? x.actor + " · " + JSON.stringify(x.details).slice(0, 98)
+                      ? x.actor + " · " + activity(x.details)
                       : x.user +
                         " · " +
                         (x.reason ||
@@ -1152,9 +1163,9 @@ export async function native({
               ),
             )
             .join("\n\n") || "No records."),
-        ...(n ? [[button("Previous", prefix + ":" + (n - 1))]] : []),
+        ...(n ? [[button("‹ Prev", prefix + ":" + (n - 1))]] : []),
         ...(data.length > (n + 1) * 6
-          ? [[button("Next", prefix + ":" + (n + 1))]]
+          ? [[button("Next ›", prefix + ":" + (n + 1))]]
           : []),
       );
     }
@@ -1216,13 +1227,12 @@ export async function native({
           rights: true,
         };
         const preview =
-          "🎬 <b>Ready to publish</b>  ·  ▰▰▰▰\n\n" +
           movieCard(draft) +
           "\n\nFile: " +
           escape((media.file_name || "Telegram video").slice(0, 60)) +
           "\nPrice: " +
           s.moviePrice +
-          " credits\n\nConfirm only if you have permission to distribute this movie.";
+          " credits\n\nConfirm you have distribution rights.";
         const result = await send(
           preview,
           [
@@ -1263,7 +1273,7 @@ export async function native({
           results.length ? "Matching members" : "No matches.",
           ...results
             .slice(0, 12)
-            .map((v) => [button(v.name + " · " + v.id, "a_user:" + v.id)]),
+            .map((v) => [button(compact(v.name,18) + " · " + v.id, "a_user:" + v.id)]),
           [button("Search again", "a_find")],
         );
       }
@@ -1322,24 +1332,24 @@ export async function native({
 
   if (route === "withdraw") {
     run({ op: "withdraw", id });
-    return show("File withdrawn. You can send it again from Sell Your File.");
+    return show("File withdrawn.");
   }
   if (route === "mine" || route === "review") {
     const p = file(id),
       review = route === "review";
     check(review ? state.admin?.perms.includes("review") : p.seller === u.id);
-    const rows = [[button("Download file", "get:" + id)]];
+    const rows = [[button("Download", "get:" + id)]];
     if (!review && allowed(p))
-      rows.push([red("Withdraw file", "withdraw:" + id)]);
+      rows.push([red("Withdraw", "withdraw:" + id)]);
 
     if (review && allowed(p) && p.seller !== u.id) {
       const tag = id + ":" + p.ask + ":" + p.updated;
       rows.push([
-        green("Approve · Pay " + p.ask + " credits", "approve:" + tag),
+        green("Approve", "approve:" + tag),
         red("Reject", "reject:" + tag),
       ]);
     }
-    rows.push([button("Back to list", review ? "queue" : "seller")]);
+    rows.push([button("‹ Back", review ? "queue" : "seller")]);
     return show(details(p) + "\n" + escape(p.reason), ...rows);
   }
   if (["approve", "reject", "publish"].includes(route)) {
@@ -1373,7 +1383,7 @@ export async function native({
     if (route === "reject") {
       save({ type: "reject", id, updated: p.updated });
       return send(
-        "Why are you rejecting this file? Send a reason for the seller.",
+        "Send the seller a reason for rejection.",
         [cancel],
       );
     }
@@ -1388,7 +1398,7 @@ export async function native({
     });
     notifyFile(store, api, owner, u.id, "moderate", id).catch(() => {});
     return show("✅ File listed. Paid " + p.ask + " credits.", [
-      button("Review next file", "queue"),
+      button("Reviews", "queue"),
     ]);
   }
   if (!route && flow?.type === "reject") {
@@ -1404,7 +1414,7 @@ export async function native({
     save(null);
     notifyFile(store, api, owner, u.id, "moderate", flow.id).catch(() => {});
     return show("File rejected. No credits paid.", [
-      button("Review next file", "queue"),
+      button("Reviews", "queue"),
     ]);
   }
   if (route === "sell") {
@@ -1414,10 +1424,9 @@ export async function native({
     );
     save({ type: "sell", step: "file", nonce: randomUUID().slice(0, 8) });
     return send(
-      "<b>Upload a file</b>  ·  Step 1\n" + progress(1,key===owner?5:6) + "\n\nSend a document up to <b>5 MB</b>.\n<blockquote>TXT · MD · CSV · JSON · PNG · JPG · WEBP\nCSS · PY · HTML · JS</blockquote>\n" +
-        (key === owner
-          ? "Confirm to publish directly."
-          : "An admin checks your file first. You get paid only if it is approved."),
+      "<b>1/"+(key===owner?5:6)+" · File</b>\nSend a document up to 5 MB.\n" +
+      "<i>TXT, MD, CSV, JSON, PNG, JPG, WEBP, CSS, PY, HTML, JS</i>" +
+      (key===owner ? "" : "\nPayment requires admin approval."),
       [cancel],
     );
   }
@@ -1425,14 +1434,15 @@ export async function native({
     const prompt = (text) => {
       save(flow);
       const step = {name:2,description:3,price:5,ask:6}[flow.step];
-      return send("<b>Sell a file</b>  ·  Step " + step + "\n" + progress(step,key===owner?5:6) + "\n\n" + text, [cancel]);
+      const label = {name:"Title",description:"Description",price:"Price",ask:"Reward"}[flow.step];
+      return send("<b>"+step+"/"+(key===owner?5:6)+" · "+label+"</b>\n"+text,[cancel]);
     };
     if (route === "category") {
       check(flow.step === "category" && price === flow.nonce && categories[id]);
       flow.category = categories[id];
       flow.step = "price";
       return prompt(
-        "How many credits should a buyer pay? Send a number. Use 0 for free.",
+        "Price in credits? Use 0 for free.",
       );
     }
     if (route === "submitFile") {
@@ -1472,7 +1482,7 @@ export async function native({
           flow.ask +
           " credits if approved.\nFile ID: " +
           escape(result.split(" · ")[1]),
-        [button("My Sales", "seller")],
+        [button("My sales", "seller")],
       );
     }
     if (!route) {
@@ -1488,7 +1498,7 @@ export async function native({
         flow.file = m.document.file_name;
         flow.fileId = m.document.file_id;
         flow.step = "name";
-        return prompt("What should we call this file?");
+        return prompt("Send a title (max 80 characters).");
       }
       const value = m.text?.trim();
       check(value, "Please send text.");
@@ -1496,20 +1506,18 @@ export async function native({
         check(value.length <= 80, "Use a name with up to 80 characters.");
         flow.name = value;
         flow.step = "description";
-        return prompt("What does it do? Include what buyers need to use it.");
+        return prompt("Describe the file and what it needs to run.");
       }
       if (flow.step === "description") {
         check(
           value.length <= 1500,
-          "Keep the description under 1,501 characters.",
+          "Use up to 1,500 characters.",
         );
         flow.description = value;
         flow.step = "category";
         save(flow);
-        return send("<b>Choose a category</b>  ·  Step 4\n"+progress(4,key===owner?5:6), [
-          ...categories.map((c, i) => [
-            button(c, "category:" + i + ":" + flow.nonce),
-          ]),
+        return send("<b>4/"+(key===owner?5:6)+" · Category</b>", [
+          ...pairs(categories.map((c,i)=>button(categoryNames[c] || c,"category:"+i+":"+flow.nonce))),
           cancel,
         ]);
       }
@@ -1523,7 +1531,7 @@ export async function native({
           if (key !== owner) {
             flow.step = "ask";
             return prompt(
-              "How many credits do you want for this file? This is a one-time payment after approval.",
+              "How many credits do you want? Paid once on approval.",
             );
           }
         }
@@ -1534,7 +1542,7 @@ export async function native({
           "<b>" +
             escape(flow.name) +
             "</b>\n" +
-            escape(flow.description) +
+            description(flow.description) +
             "\n<blockquote>" +
             escape(flow.file) +
             " · " +
@@ -1542,13 +1550,13 @@ export async function native({
             "\nBuyer pays: " +
             flow.price +
             (key === owner ? "" : " credits\nYour reward: " + flow.ask) +
-            " credits</blockquote>By sending this file you confirm you can sell it for personal use without resale rights.",
+            " credits</blockquote>Confirm you have permission to sell this for personal use only. No resale.",
           [
             [
               green(
                 key === owner
-                  ? "Confirm & publish"
-                  : "I have permission · Submit",
+                  ? "Publish"
+                  : "Submit for review",
                 "submitFile:" + flow.nonce,
               ),
             ],

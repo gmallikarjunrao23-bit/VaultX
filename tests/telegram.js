@@ -112,23 +112,16 @@ try {
   membership = "member";
   await chat(uid, null, "lang:en");
   const menu = await chat(uid, null, "accept:en");
-  assert.match(menu.text, /Credits: 5/);
-  assert.match(menu.text, /Files  0/);
-  assert.deepEqual(
-    menu.reply_markup.keyboard.flat().map((b) => b.text),
-    [
-      "🛍 Buy Files",
-      "🎬 Movies",
-      "🍿 My Movies",
-      "📁 My Files",
-      "💳 My Credits",
-      "🎁 Daily Bonus",
-      "🤝 Invite Friends",
-      "📤 Sell Your File",
-      "📊 My Sales",
-      "💬 Support",
-    ],
-  );
+  assert.match(menu.text, /5 credits/);
+  assert.match(menu.text, /0 files/);
+  assert.deepEqual(menu.reply_markup.keyboard.map(row=>row.map(b=>b.text)), [
+    ["Buy files","Movies"],
+    ["My files","My movies"],
+    ["Credits","Daily bonus"],
+    ["Sell a file","My sales"],
+    ["Invite","Help"],
+  ]);
+  // Previously issued reply keyboards stay valid after the design update.
   assert.match((await chat(uid, "🎁 Daily Bonus")).text, /\+1 credit/);
   assert.match((await chat(uid, null, "spin:2")).text, /menu/);
   assert.match((await chat(uid, "💳 My Credits")).text, /6 credits/);
@@ -144,10 +137,10 @@ try {
   const ownerMenu = await chat(key, null, "accept:en", 87);
   const buttons = (body) =>
     body.reply_markup.keyboard.flat().map((b) => b.text);
-  assert.ok(buttons(ownerMenu).includes("⚙️ Admin Panel"));
+  assert.ok(buttons(ownerMenu).includes("Admin"));
   const begin = calls.length;
   const admin = await chat(key, "⚙️ Admin Panel");
-  assert.match(admin.text, /members/);
+  assert.match(admin.text, /member/);
   assert.ok(buttons(admin).includes("Credit rates"));
   assert.ok(buttons(admin).includes("‹ Back"));
   const rates = await chat(key, "Credit rates");
@@ -157,7 +150,7 @@ try {
   const confirmation = await chat(key, "6");
   assert.ok(buttons(confirmation).includes("Confirm"));
   const back = await chat(key, "Cancel");
-  assert.match(back.text, /members/);
+  assert.match(back.text, /member/);
   const restored = await chat(key, "‹ Back");
   assert.deepEqual(buttons(restored), buttons(ownerMenu));
   assert.ok(
@@ -172,7 +165,7 @@ try {
   console.log(
     "Admin submenus, confirmation, Cancel and Back use the bottom keyboard",
   );
-  assert.match((await chat(key, "/admin")).text, /members/);
+  assert.match((await chat(key, "/admin")).text, /member/);
   await new Promise((resolve) => setTimeout(resolve, 3100));
   assert.match((await chat(key, "Upload movie")).text, /1\/4 · Title/);
   assert.match((await chat(key, "Our film")).text, /2\/4 · Poster/);
@@ -205,7 +198,7 @@ try {
   const viewer = 888111;
   await chat(viewer, "/start");
   await chat(viewer, null, "accept:en");
-  const movies = await chat(viewer, "🎬 Movies");
+  const movies = await chat(viewer, "Movies");
   assert.equal(movies.photo,"posterA");
   assert.match(movies.caption,/45 more credits/);
   const all = movies.reply_markup.inline_keyboard.flat().find(b=>b.text==="All titles");
@@ -226,6 +219,16 @@ try {
     "Movie title, poster, description, back, file, confirmation and buyer preview passed",
   );
   assert.ok(!calls.some((c) => c.method === "sendVideo"));
+  const wallet = await chat(viewer,"Credits");
+  assert.ok(!wallet.text.includes("Welcome bonus"));
+  const activity = await chat(viewer,{animation:{file_id:"wallet"}},"ledger:0",202);
+  assert.match(activity.text,/Welcome bonus/);
+  const invites = await chat(viewer,"Invite");
+  const [share,copy] = invites.reply_markup.inline_keyboard[0];
+  assert.equal(new URL(share.url).searchParams.get("url"),copy.copy_text.text);
+  assert.match(copy.copy_text.text,/^https:\/\/t.me\/VaultXTestBot\?start=/);
+  const sell = await chat(viewer,"Sell a file");
+  assert.match(sell.text,/1\/6 · File/);
   if (process.env.CHECK_CARDS) {
     const files = calls.map(c => c.body.animation?.name || c.body.photo?.name);
     for (const section of ["home", "admin", "wallet", "daily", "movies", "stars"])

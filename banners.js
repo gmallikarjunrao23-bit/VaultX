@@ -5,21 +5,22 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
+// The title and symbol carry the section. No marketing copy below the title.
 const collection = {
-  home: ["VaultX", "Discover  •  Earn  •  Grow  •  Trade", "#51ffe1", "#6554ff", "vault"],
-  market: ["Buy Files", "Browse the store", "#6decff", "#3955f1", "folder"],
-  library: ["My Files", "Your personal library", "#85f7d0", "#0675bc", "folder"],
-  movies: ["Movies", "Explore the collection", "#ff97cf", "#7243fc", "play"],
-  myMovies: ["My Movies", "Watch again", "#bcb0ff", "#5058fd", "play"],
-  wallet: ["My Credits", "Balance & history", "#ffe094", "#e47c29", "coin"],
-  stars: ["Buy Credits", "Telegram Stars", "#ffe094", "#e47c29", "star"],
-  sell: ["Sell a File", "Upload for review", "#69ffce", "#148e88", "upload"],
-  seller: ["My Sales", "Your files & rewards", "#7effdf", "#087fd1", "chart"],
-  daily: ["Daily Bonus", "One claim per day", "#ffc382", "#da4567", "gift"],
-  refer: ["Invite Friends", "Your referral link", "#bdb4ff", "#436ffa", "people"],
-  support: ["Support", "Help with your account", "#8ee6ff", "#5968eb", "help"],
-  admin: ["Admin Panel", "Store overview", "#ffd991", "#a65bfc", "shield"],
-  queue: ["File Reviews", "Seller submissions", "#8deedc", "#6470fc", "shield"],
+  home: ["VaultX", 185, "#54ffde", "#006f99", "vault"],
+  market: ["Buy files", 158, "#8cdcff", "#2850de", "folder"],
+  library: ["My files", 164, "#73ffda", "#127a8a", "folder"],
+  movies: ["Movies", 178, "#ff99d6", "#7621ae", "play"],
+  myMovies: ["My movies", 124, "#d4bbff", "#5030d0", "play"],
+  wallet: ["Credits", 174, "#ffdb84", "#a74618", "coin"],
+  stars: ["Buy credits", 122, "#ffe197", "#b05312", "star"],
+  sell: ["Sell a file", 148, "#7affbd", "#0e7851", "upload"],
+  seller: ["My sales", 149, "#74ecff", "#0067a7", "chart"],
+  daily: ["Daily bonus", 114, "#ffb880", "#c6265e", "gift"],
+  refer: ["Invites", 176, "#cbbdff", "#5131c9", "people"],
+  support: ["Help", 190, "#97e5ff", "#3754c3", "help"],
+  admin: ["Admin", 168, "#ffe8ae", "#7148b7", "shield"],
+  queue: ["Reviews", 154, "#83fce7", "#29439b", "shield"],
 };
 
 const glyphs = {
@@ -171,25 +172,35 @@ function jewels(t,a,b,front){
   });
 }
 
-function render([title,sub,accent,violet,icon],t,texture){
+function render([title,size,accent,violet,icon],t,texture){
   const shine=f(.36+.19*cos(t));
-  const halo=series(16,i=>{
+  const halo=series(7,i=>{
     const d=i*1.8+4*sin(t+i*.14);
     return path("M0 "+f(346+d)+"C410 432 640 "+f(315-d*2)+" 765 "+f(181+d)+"S1070 -6 1200 "+f(39+d),"none",accent,1);
   });
-  const glints=series(23,i=>{
+  const glints=series(12,i=>{
     const angle=i*2.4+t*(i%2?1:-1);
     const r=187+8*(i%11), x=cos(angle)*r, y=sin(angle)*r*.74;
     return move(x,y,circle(f(1.4+1.1*cos(angle*2)),i%2?accent:"white"));
   });
-  const band=series(2,i=>rotate(-19+i*41,
+  const band=series(1,i=>rotate(-19+i*41,
     '<ellipse rx="315" ry="94" opacity=".4" fill="none" stroke="url(#metal)" stroke-width="1.4"/>'+
     move(315*cos(t+i*PI),94*sin(t+i*PI),circle(6,crystal)+circle(13,"none",accent))));
-  const orbit=rotate(360*t/tau,series(48,i=>rotate(i*7.5,rect(-1,-194,2,i%4?5:11,1,accent))));
-  const logo=group("translate(85 79) scale(.28)",glyphs.vault);
+  
+  const brand = icon === "vault";
+  const logo = group("translate(98 92) scale(.34)",glyphs.vault);
+  const sweep=f(.5+.48*sin(t));
+  const letters = '<text x="58" y="276" font-family="Outfit" font-weight="800" letter-spacing="-4" font-size="'+size+'">'+title+'</text>';
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="400" viewBox="0 0 1200 400">
   <defs>
-    <linearGradient id="night" x2="1" y2=".7"><stop stop-color="#0c1629"/><stop offset=".61" stop-color="#05091a"/><stop offset="1" stop-color="#17142e"/></linearGradient>
+    <linearGradient id="type" x1="0" y1=".1" x2="1" y2=".38">
+      <stop stop-color="#f7fbff"/><stop offset="${sweep}" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="${accent}"/>
+    </linearGradient>
+    <pattern id="grain" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1.3" fill="${accent}"/>
+    </pattern>
+    <linearGradient id="night" x2="1" y2=".7"><stop stop-color="#090d18"/><stop offset=".61" stop-color="#030611"/><stop offset="1" stop-color="#17142e"/></linearGradient>
     <radialGradient id="bloom"><stop stop-color="${accent}" stop-opacity=".98"/><stop offset=".47" stop-color="${violet}" stop-opacity=".54"/><stop offset="1" stop-color="${violet}" stop-opacity="0"/></radialGradient>
     <linearGradient id="metal" x2=".94" y2=".24" gradientTransform="rotate(${f(24*sin(t))} .5 .5)">
       <stop stop-color="#151629"/><stop offset=".06" stop-color="${accent}"/><stop offset=".14" stop-color="#fff"/>
@@ -205,22 +216,23 @@ function render([title,sub,accent,violet,icon],t,texture){
   </defs>
   <rect width="1200" height="400" fill="url(#night)"/>
   <ellipse cx="941" cy="200" rx="488" ry="374" fill="url(#bloom)"/>
-  <g opacity=".115">${halo}</g>
+  <path d="M520 0H1200V400H380Z" fill="url(#grain)" opacity=".14"/>
+  <g opacity=".085">${halo}</g>
   <g transform="translate(946 197)">
-    <g opacity=".34">${orbit}${circle(203,"none",accent)}${circle(240,"none",accent)}</g>
+    <g opacity=".23">${circle(206,"none",accent)}${circle(215,"none",accent)}</g>
     ${band}${jewels(t,accent,violet,false)}
     ${texture ? '<image x="-220" y="-220" width="440" height="440" mask="url(#soft)" xlink:href="data:image/png;base64,'+texture+'"/>' : model(icon,t,accent,violet)}
     ${glints}${jewels(t,accent,violet,true)}
     ${move(-174,-110,group("scale("+f(.67+.29*sin(t))+")",'<use xlink:href="#flare"/>'))}
     ${move(170,113,group("scale("+f(.59+.31*cos(t))+")",'<use xlink:href="#flare"/>'))}
   </g>
-  <g font-family="Lato">
+  <g>
     ${logo}
-    <rect x="63" y="355" width="420" height="2" fill="${accent}" opacity=".24"/>
-    <rect x="${f(63+178*(1-cos(t)))}" y="353" rx="3" width="64" height="6" fill="${accent}"/>
-    <text x="130" y="89" font-family="DejaVu Sans Mono" font-size="32" font-weight="bold" fill="${accent}" letter-spacing="6">${icon==="vault"?"DIGITAL STORE":"VAULTX"}</text>
-    <text x="55" y="241" font-size="${Math.min(156,Math.round(1100/title.length))}" font-weight="900" fill="url(#ice)" letter-spacing="-3">${title}</text>
-    <text x="62" y="315" font-size="38" font-weight="normal" fill="#dbe6ff">${sub.replaceAll("&","&amp;")}</text>
+    ${brand ? '<path d="M155 93H577" stroke="'+accent+'" opacity=".32" stroke-width="2"/>' :
+      '<text x="150" y="108" font-size="45" letter-spacing="4" font-weight="700" font-family="Space Grotesk" fill="'+accent+'">VAULTX</text>'}
+    <g transform="translate(0 5)" opacity=".26" fill="${violet}">${letters}</g>
+    <g fill="url(#type)">${letters}</g>
+    ${brand ? '<text x="65" y="348" font-family="Space Grotesk" font-size="36" font-weight="600" fill="'+accent+'">Discover • Earn • Grow • Trade</text>' : ''}
   </g>
   </svg>`;
 }
