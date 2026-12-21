@@ -24,6 +24,6 @@ Keep the existing vault.db volume. The first start preserves existing balances, 
 
 ## Movies
 
-Send /admin and choose Upload movie. Send a Telegram video or an MP4/MKV video document with the title in its caption, then confirm distribution rights. Only the numeric owner can publish movies. The bot reuses Telegram media IDs, so movie availability depends on Telegram retaining the media. Keep the original files separately.
+Send /admin and choose Upload movie. Send the title, a poster as a Telegram photo, a description and the movie file in that order. Send the movie as a Telegram video or MP4/MKV document. Check the preview and confirm distribution rights to publish. Back revisits the previous step. Cancel discards the draft. Only the numeric owner can publish movies. The bot reuses Telegram media IDs, so movie availability depends on Telegram retaining the media. Keep the original files separately.
 
 Movies cost 50 credits each by default. Manage movies changes the single price for future purchases or hides a title from new buyers. Send /movies to browse. My Movies allows repeat delivery without another charge. Telegram content protection restricts forwarding and saving. A credit refund revokes repeat delivery.

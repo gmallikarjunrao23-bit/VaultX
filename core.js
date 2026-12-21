@@ -459,7 +459,13 @@ export function snapshot(s, key, owner, t = Date.now()) {
     moviePrice: s.moviePrice,
     movies: s.movies
       .filter((p) => !p.hidden || owns(u, p) || key === owner)
-      .map(({ id, name, hidden }) => ({ id, name, hidden })),
+      .map(({ id, name, hidden, poster, description }) => ({
+        id,
+        name,
+        hidden,
+        poster,
+        description,
+      })),
     admin: perms.length ? { perms } : null,
     categories,
     products: s.products
@@ -519,6 +525,8 @@ export function manage(s, key, owner, a, t = Date.now(), db, data) {
       s.movies.unshift({
         id: "m" + id(),
         name,
+        poster: str(a.poster, 2048),
+        description: str(a.description, 650),
         fileId,
         unique,
         type: a.type,
@@ -648,7 +656,7 @@ export function manage(s, key, owner, a, t = Date.now(), db, data) {
     default:
       check(false);
   }
-  const { fileId, ...details } = a;
+  const { fileId, poster, ...details } = a;
   s.audit.unshift({ actor: u.id, t, details });
   return message;
 }

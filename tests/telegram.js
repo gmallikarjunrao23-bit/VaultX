@@ -74,7 +74,9 @@ async function chat(id, text, data, messageId = n) {
   return calls
     .slice(begin)
     .findLast((c) =>
-      ["editMessageText", "sendMessage", "sendInvoice"].includes(c.method),
+      ["editMessageText", "sendPhoto", "sendMessage", "sendInvoice"].includes(
+        c.method,
+      ),
     )?.body;
 }
 try {
@@ -155,16 +157,34 @@ try {
     "Admin submenus, confirmation, Cancel and Back use the bottom keyboard",
   );
   assert.match((await chat(key, "/admin")).text, /members/);
-  assert.match((await chat(key, "Upload movie")).text, /Telegram video/);
+  await new Promise((resolve) => setTimeout(resolve, 3100));
+  assert.match((await chat(key, "Upload movie")).text, /1\/4 · Title/);
+  assert.match((await chat(key, "Our film")).text, /2\/4 · Poster/);
+  assert.match(
+    (await chat(key, "not a photo")).text,
+    /shareable Telegram photo/,
+  );
+  assert.match(
+    (await chat(key, { photo: [{ file_id: "small" }, { file_id: "posterA" }] }))
+      .text,
+    /3\/4 · Description/,
+  );
+  assert.match((await chat(key, "First draft")).text, /4\/4 · Movie file/);
+  assert.match((await chat(key, "‹ Back")).text, /3\/4 · Description/);
+  assert.match((await chat(key, "A & B")).text, /4\/4 · Movie file/);
   const upload = await chat(key, {
     video: {
       file_id: "videoA",
       file_unique_id: "uniqueA",
       file_size: 200000000,
     },
-    caption: "Our film",
+    caption: "Ignored caption",
   });
-  assert.match(upload.text, /Our film for 50 credits/);
+  assert.equal(upload.photo, "posterA");
+  assert.match(upload.caption, /Our film/);
+  assert.match(upload.caption, /A &amp; B/);
+  assert.match(upload.caption, /50 credits/);
+  assert.ok(buttons(upload).includes("Confirm"));
   assert.match((await chat(key, "Confirm")).text, /now available/);
   const viewer = 888111;
   await chat(viewer, "/start");
@@ -176,7 +196,12 @@ try {
     null,
     movies.reply_markup.inline_keyboard[0][0].callback_data,
   );
-  assert.match(view.text, /45 more credits/);
+  assert.equal(view.photo, "posterA");
+  assert.match(view.caption, /A &amp; B/);
+  assert.match(view.caption, /45 more credits/);
+  console.log(
+    "Movie title, poster, description, back, file, confirmation and buyer preview passed",
+  );
   assert.ok(!calls.some((c) => c.method === "sendVideo"));
   assert.ok(!JSON.stringify(calls).includes("web_app"));
   console.log(

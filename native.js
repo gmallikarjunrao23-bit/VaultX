@@ -104,6 +104,18 @@ const details = (p) =>
   "\nStatus: " +
   status(p) +
   "</blockquote>";
+const movieCard = (x) =>
+  "<b>" +
+  escape(x.name) +
+  "</b>" +
+  (x.description ? "\n\n" + escape(x.description) : "");
+const movieSteps = ["Title", "Poster", "Description", "Movie file"];
+const movieInstructions = [
+  "Send the movie title (up to 80 characters).",
+  "Send the poster as a photo, not as a document.",
+  "Send a short description (up to 650 characters).",
+  "Send a Telegram video or an MP4/MKV video document.",
+];
 const publicFile = (p) => p.status === "Published";
 const allowed = (p) => ["Pending", "Under Review"].includes(p.status);
 function pageRows(items, n, build, route) {
@@ -225,9 +237,9 @@ export async function native({
       !!current);
   if (usingPanel && sendKeyboard) {
     const regularSend = send;
-    send = async (text, rows = []) => {
+    send = async (text, rows = [], photo) => {
       if (rows.some((row) => row.some((b) => !b.callback_data)))
-        return regularSend(text, rows);
+        return regularSend(text, rows, photo);
       const actions = [];
       const keyboard = rows.map((row) =>
         row.map((b) => {
@@ -245,7 +257,7 @@ export async function native({
           return { text: label, style: b.style };
         }),
       );
-      const result = await sendKeyboard(text, keyboard);
+      const result = await sendKeyboard(text, keyboard, photo);
       store.run((s) => {
         s.adminKeys ??= {};
         s.adminKeys[key] = actions;
@@ -279,7 +291,11 @@ export async function native({
     "\nMy files: " +
     u.library.filter((l) => !l.refunded && l.kind !== "movie").length +
     "</blockquote>";
-  if (flow && route && !["category", "submitFile", "commit"].includes(route))
+  if (
+    flow &&
+    route &&
+    !["category", "submitFile", "commit", "a_movieBack"].includes(route)
+  )
     save(null);
   if (route === "home" || route === "accept" || (!route && !flow)) {
     store.run((s) => {
@@ -347,10 +363,9 @@ export async function native({
     check(movie, "Movie unavailable.");
     const amount = state.moviePrice,
       short = amount - u.balance;
-    return show(
-      "<b>" +
-        escape(movie.name) +
-        "</b>\n<blockquote>Price: " +
+    return send(
+      movieCard(movie) +
+        "\n\n<blockquote>Price: " +
         amount +
         " credits\nBalance: " +
         u.balance +
@@ -360,20 +375,24 @@ export async function native({
           : short > 0
             ? "You need " + short + " more credits."
             : "Pay once. Watch again from My Movies."),
-      owned(id)
-        ? [green("Watch", "movieGet:" + id)]
-        : short > 0
-          ? [
-              button("My Credits", "wallet"),
-              button("Daily bonus", "daily:" + u.rev),
-            ]
-          : [
-              green(
-                "Confirm · " + amount + " credits",
-                "movieBuy:" + id + ":" + amount + ":" + u.rev,
-              ),
-            ],
-      [button("Back to movies", "movies")],
+      [
+        owned(id)
+          ? [green("Watch", "movieGet:" + id)]
+          : short > 0
+            ? [
+                button("My Credits", "wallet"),
+                button("Daily bonus", "daily:" + u.rev),
+              ]
+            : [
+                green(
+                  "Confirm · " + amount + " credits",
+                  "movieBuy:" + id + ":" + amount + ":" + u.rev,
+                ),
+              ],
+        [button("Back to movies", "movies")],
+        home,
+      ],
+      movie.poster,
     );
   }
   if (
@@ -787,11 +806,34 @@ export async function native({
         "Set one price for all movies in credits (1–1000000). Existing purchases stay unlocked.",
         { op: "movieRate", field: "Movie price" },
       );
-    if (route === "a_uploadMovie")
-      return ask(
-        "Send a Telegram video or an MP4/MKV video document. Use the caption as the movie title or send the title next. Only upload movies you have permission to distribute.",
-        { op: "movieAdd" },
+    const movieStep = (step, draft = {}) => {
+      const a = {
+        op: "movieAdd",
+        step,
+        ...(step >= 1 ? { name: draft.name } : {}),
+        ...(step >= 2 ? { poster: draft.poster } : {}),
+        ...(step >= 3 ? { description: draft.description } : {}),
+      };
+      save({ type: "input", a });
+      return send(
+        "<b>Upload movie · " +
+          (step + 1) +
+          "/4 · " +
+          movieSteps[step] +
+          "</b>\n" +
+          (a.name ? escape(a.name) + "\n" : "") +
+          movieInstructions[step],
+        [[...(step ? [button("‹ Back", "a_movieBack")] : []), ...cancel]],
       );
+    };
+    if (route === "a_uploadMovie") return movieStep(0);
+    if (route === "a_movieBack") {
+      check(
+        flow?.a?.op === "movieAdd" && flow.a.step > 0,
+        "Restart from Upload movie.",
+      );
+      return movieStep(flow.a.step - 1, flow.a);
+    }
     if (route === "a_movie" || route === "a_hideMovie") {
       const x = s.movies.find((x) => x.id === id);
       check(x, "Movie not found.");
@@ -802,10 +844,9 @@ export async function native({
           id,
           hidden: !x.hidden,
         });
-      return panel(
-        "<b>" +
-          escape(x.name) +
-          "</b>\n" +
+      return send(
+        movieCard(x) +
+          "\n\n" +
           (x.hidden ? "Hidden" : "Listed") +
           " · " +
           s.moviePrice +
@@ -813,10 +854,15 @@ export async function native({
           users.filter((v) => v.library.some((l) => l.id === id && !l.refunded))
             .length,
         [
-          button("Preview movie", "a_previewMovie:" + id),
-          button(label, "a_hideMovie:" + id, x.hidden ? "success" : "danger"),
+          [
+            button("Preview movie", "a_previewMovie:" + id),
+            button(label, "a_hideMovie:" + id, x.hidden ? "success" : "danger"),
+          ],
+          [button("Manage movies", "a_movies")],
+          back,
+          home,
         ],
-        [button("Manage movies", "a_movies")],
+        x.poster,
       );
     }
     if (route === "a_rates")
@@ -1141,37 +1187,82 @@ export async function native({
       const a = flow.a,
         value = m.text?.trim();
       if (a.op === "movieAdd") {
-        let name = value;
-        if (!a.fileId) {
-          const media = m.video || m.document;
+        if (a.step === 0) {
           check(
-            !m.has_protected_content &&
-              media?.file_id &&
-              media.file_unique_id &&
-              (m.video ||
-                (/\.(mp4|mkv)$/i.test(media.file_name || "") &&
-                  ["video/mp4", "video/x-matroska", "video/matroska"].includes(
-                    media.mime_type,
-                  ))),
-            "Send a shareable Telegram video or MP4/MKV video document.",
+            value && value.length <= 80,
+            "Send a title with 1–80 characters.",
           );
-          Object.assign(a, {
-            fileId: media.file_id,
-            unique: media.file_unique_id,
-            type: m.video ? "video" : "document",
-          });
-          name = m.caption?.trim();
+          check(
+            !s.movies.some((x) => x.name.toLowerCase() === value.toLowerCase()),
+            "That title already exists. Send a different title.",
+          );
+          return movieStep(1, { name: value });
         }
-        if (!name || name.length > 80)
-          return ask("Send the movie title (up to 80 characters).", a);
-        return confirm(
-          "Publish " +
-            name +
-            " for " +
-            s.moviePrice +
-            " credits? Confirm only if you have the rights to distribute it.",
-          { ...a, name, rights: true, price: s.moviePrice },
+        if (a.step === 1) {
+          const poster = m.photo?.at(-1)?.file_id;
+          check(
+            poster && !m.has_protected_content,
+            "Send the poster as a shareable Telegram photo.",
+          );
+          return movieStep(2, { ...a, poster });
+        }
+        if (a.step === 2) {
+          check(
+            value && value.length <= 650,
+            "Send a description with 1–650 characters.",
+          );
+          return movieStep(3, { ...a, description: value });
+        }
+        check(a.step === 3, "Restart from Upload movie.");
+        const media = m.video || m.document;
+        check(
+          !m.has_protected_content &&
+            media?.file_id &&
+            media.file_unique_id &&
+            (m.video ||
+              (/\.(mp4|mkv)$/i.test(media.file_name || "") &&
+                ["video/mp4", "video/x-matroska", "video/matroska"].includes(
+                  media.mime_type,
+                ))),
+          "Send a shareable Telegram video or MP4/MKV video document.",
         );
+        check(
+          !s.movies.some((x) => x.unique === media.file_unique_id),
+          "This movie is already uploaded. Send a different file.",
+        );
+        const nonce = randomUUID();
+        const draft = {
+          ...a,
+          step: 4,
+          fileId: media.file_id,
+          unique: media.file_unique_id,
+          type: m.video ? "video" : "document",
+          price: s.moviePrice,
+          rights: true,
+        };
+        const preview =
+          "<b>Review movie</b>\n\n" +
+          movieCard(draft) +
+          "\n\nFile: " +
+          escape((media.file_name || "Telegram video").slice(0, 60)) +
+          "\nPrice: " +
+          s.moviePrice +
+          " credits\n\nConfirm only if you have permission to distribute this movie.";
+        const result = await send(
+          preview,
+          [
+            [green("Confirm", "commit:" + nonce)],
+            [button("‹ Back", "a_movieBack"), ...cancel],
+          ],
+          draft.poster,
+        );
+        save({
+          type: "confirm",
+          a: draft,
+          nonce,
+          expires: Date.now() + 300000,
+        });
+        return result;
       }
       if (a.op === "replace") {
         check(

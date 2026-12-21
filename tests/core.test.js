@@ -281,6 +281,8 @@ test("movie price, owner-only uploads, replay safety, delivery recovery and refu
     op: "movieAdd",
     type: "video",
     name: "Test movie",
+    poster: "posterId",
+    description: "A short film",
     fileId: "secureId",
     unique: "abc",
     rights: true,
@@ -288,7 +290,11 @@ test("movie price, owner-only uploads, replay safety, delivery recovery and refu
   };
   assert.throws(() => admin(movie, "2"));
   assert.throws(() => admin({ ...movie, rights: false }));
+  assert.throws(() => admin({ ...movie, poster: "" }));
+  assert.throws(() => admin({ ...movie, description: "" }));
   admin(movie);
+  assert.equal(get().movies[0].poster, "posterId");
+  assert.equal(get().movies[0].description, "A short film");
   assert.throws(() => admin(movie));
   const { id } = get().movies[0];
   assert.equal(get().movies[0].fileId, undefined);

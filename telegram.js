@@ -115,14 +115,22 @@ export async function startBot(store, owner, branding, settings) {
       hits = (recent.get(key) || []).filter((t) => now - t < 3000);
     if (hits.length >= 12) return;
     recent.set(key, [...hits, now]);
-    const send = (text, rows = []) =>
-      api(q ? "editMessageText" : "sendMessage", {
+    const send = (text, rows = [], photo) => {
+      const base = {
         chat_id: key,
-        message_id: q?.message.message_id,
-        text,
         parse_mode: "HTML",
         reply_markup: { inline_keyboard: rows },
-      });
+      };
+      if (photo) return api("sendPhoto", { ...base, photo, caption: text });
+      // A photo message cannot be edited using editMessageText.
+      if (q && !m.photo)
+        return api("editMessageText", {
+          ...base,
+          text,
+          message_id: m.message_id,
+        });
+      return api("sendMessage", { ...base, text });
+    };
     const [cmd, ref] = (q ? undefined : m.text)?.split(" ") || [];
     const [op, arg] = q?.data.split(":") || [];
     const u = store.run((s) => {
@@ -227,10 +235,10 @@ export async function startBot(store, owner, branding, settings) {
         api,
         deliver,
         send,
-        sendKeyboard: (text, keyboard) =>
-          api("sendMessage", {
+        sendKeyboard: (text, keyboard, photo) =>
+          api(photo ? "sendPhoto" : "sendMessage", {
             chat_id: key,
-            text,
+            ...(photo ? { photo, caption: text } : { text }),
             parse_mode: "HTML",
             reply_markup: {
               keyboard,
