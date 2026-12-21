@@ -172,6 +172,7 @@ export async function native({
   api,
   deliver,
   send,
+  sendKeyboard,
   cmd,
   op,
   arg,
@@ -187,18 +188,64 @@ export async function native({
   const u = state.u;
   const downtime = store.run((s) => maintenance(s));
   check(!downtime || state.admin, downtime);
-  const [_, id, price, revision] = q?.data.split(":") || [];
+  const reviewer = state.admin?.perms.includes("review");
+  // Reply keyboard taps arrive as text. Resolve only the current admin's
+  // visible choices, then apply the usual permission and revision checks.
+  const current = reviewer ? store.run((s) => s.adminKeys?.[key]) : null;
+  const choice = !q && current?.find((b) => b.text === m.text)?.data;
+  const [selection, id, price, revision] = (choice || q?.data || "").split(":");
+  if (choice) arg = id;
   const entry = menu
     .flat()
     .find(([p, name]) => [name, translate(p, name)].includes(m.text));
   const route = q
     ? op
-    : m.text === "Admin Panel"
-      ? "admin"
-      : entry?.[0] ||
-        (cmd?.startsWith("/") && Object.hasOwn(keys, cmd.slice(1))
+    : choice
+      ? selection
+      : m.text === "Admin Panel"
+        ? "admin"
+        : cmd?.startsWith("/") && Object.hasOwn(keys, cmd.slice(1))
           ? keys[cmd.slice(1)]
-          : null);
+          : current
+            ? null
+            : entry?.[0];
+  const usingPanel =
+    reviewer &&
+    (route === "admin" ||
+      route === "review" ||
+      route === "queue" ||
+      route?.startsWith("a_") ||
+      !!current);
+  if (usingPanel && sendKeyboard) {
+    const regularSend = send;
+    send = async (text, rows = []) => {
+      if (rows.some((row) => row.some((b) => !b.callback_data)))
+        return regularSend(text, rows);
+      const actions = [];
+      const keyboard = rows.map((row) =>
+        row.map((b) => {
+          const data =
+            b.callback_data === "home" && b.text === "Cancel"
+              ? "admin"
+              : b.callback_data;
+          let label = route === "admin" && data === "home" ? "‹ Back" : b.text;
+          if (data === "admin" && label === "Admin Panel")
+            label = "‹ Back to Admin";
+          const base = label;
+          for (let i = 2; actions.some((a) => a.text === label); i++)
+            label = base + " (" + i + ")";
+          actions.push({ text: label, data });
+          return { text: label, style: b.style };
+        }),
+      );
+      const result = await sendKeyboard(text, keyboard);
+      store.run((s) => {
+        s.adminKeys ??= {};
+        s.adminKeys[key] = actions;
+      });
+      return result;
+    };
+  }
   const run = (a) =>
     store.run((s, db) => action(s, db, key, owner, { rev: u.rev, ...a }));
   const file = (k) => {
@@ -208,19 +255,10 @@ export async function native({
   };
   const owned = (k) => u.library.some((l) => l.id === k && !l.refunded);
   const flow = store.run((s) => s.chat?.[key]);
-  const canReview = state.admin?.perms.includes("review");
-  // Continue a typed response in the message that asked for it.
-  const panelId = canReview
-    ? (q?.message?.message_id ?? (!route ? flow?.panelId : undefined))
-    : undefined;
-  if (!q && panelId) {
-    const reply = send;
-    send = (text, rows) => reply(text, rows, panelId);
-  }
   const save = (value) =>
     store.run((s) => {
       s.chat ??= {};
-      if (value) s.chat[key] = { ...value, panelId };
+      if (value) s.chat[key] = value;
       else delete s.chat[key];
     });
   const show = (text, ...rows) => send(text, [...rows, home]);
@@ -237,31 +275,17 @@ export async function native({
   if (flow && route && !["category", "submitFile", "commit"].includes(route))
     save(null);
   if (route === "home" || route === "accept" || (!route && !flow)) {
-    const title =
-      menuTitle +
-      "\n" +
-      (note ? escape(note) + "\n" : "") +
-      "Choose an option below.";
-    // Telegram reply keyboards send text. Use callbacks for admin navigation.
-    if (canReview) {
-      const rows = menu.map((row) =>
-        row.map(([p, name, style]) =>
-          button(
-            translate(p, name),
-            p === "daily" ? "daily:" + u.rev : p,
-            style,
-          ),
-        ),
-      );
-      rows.push([green("Admin Panel", "admin")]);
-      return send(title, rows);
-    }
+    store.run((s) => {
+      if (s.adminKeys) delete s.adminKeys[key];
+    });
     const keyboard = menu.map((row) =>
       row.map(([p, name, style]) => ({
         text: translate(p, name),
         style: style || "primary",
       })),
     );
+    if (state.admin?.perms.includes("review"))
+      keyboard.push([{ text: "Admin Panel", style: "success" }]);
     if (q)
       await api("deleteMessage", {
         chat_id: key,
@@ -269,7 +293,11 @@ export async function native({
       }).catch(() => {});
     return api("sendMessage", {
       chat_id: key,
-      text: title,
+      text:
+        menuTitle +
+        "\n" +
+        (note ? escape(note) + "\n" : "") +
+        "Choose an option below.",
       parse_mode: "HTML",
       reply_markup: { keyboard, resize_keyboard: true, is_persistent: true },
     });
@@ -521,7 +549,9 @@ export async function native({
             " credits. Saved in My Files.\nReceipt: " +
             receipt
         : "File sent." + (receipt ? "\nReceipt: " + receipt : ""),
-      [button("Buy Files", "market")],
+      usingPanel
+        ? [button("Admin Panel", "admin")]
+        : [button("Buy Files", "market")],
     );
   }
   if (route === "admin" && key !== owner) {
@@ -535,8 +565,7 @@ export async function native({
       route === "commit" ||
       (!route && flow?.type === "input"))
   ) {
-    const back = [button("‹ Back to Admin", "admin")];
-    const cancel = [red("Cancel", "admin")];
+    const back = [button("Admin Panel", "admin")];
     const panel = (text, ...rows) => send(text, [...rows, back, home]);
     const ask = (label, a) => {
       save({ type: "input", a });

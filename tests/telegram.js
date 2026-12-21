@@ -122,33 +122,35 @@ try {
   assert.equal(invoice.currency, "XTR");
   assert.equal(invoice.prices[0].amount, 20);
   const ownerMenu = await chat(key, null, "accept:en", 87);
-  const find = (body, text) =>
-    body.reply_markup.inline_keyboard.flat().find((b) => b.text === text)
-      .callback_data;
+  const buttons = (body) =>
+    body.reply_markup.keyboard.flat().map((b) => b.text);
+  assert.ok(buttons(ownerMenu).includes("Admin Panel"));
   const begin = calls.length;
-  const admin = await chat(key, null, find(ownerMenu, "Admin Panel"), 87);
+  const admin = await chat(key, "Admin Panel");
   assert.match(admin.text, /members/);
-  const rates = await chat(key, null, find(admin, "Credit rates"), 87);
-  const prompt = await chat(key, null, find(rates, "Welcome · 5"), 87);
+  assert.ok(buttons(admin).includes("Credit rates"));
+  assert.ok(buttons(admin).includes("‹ Back"));
+  const rates = await chat(key, "Credit rates");
+  assert.ok(buttons(rates).includes("Welcome · 5"));
+  const prompt = await chat(key, "Welcome · 5");
   assert.match(prompt.text, /credits/);
   const confirmation = await chat(key, "6");
-  const back = await chat(key, null, find(confirmation, "Cancel"), 87);
+  assert.ok(buttons(confirmation).includes("Confirm"));
+  const back = await chat(key, "Cancel");
   assert.match(back.text, /members/);
-  const restored = await chat(key, null, find(back, "Main Menu"), 87);
-  assert.equal(find(restored, "Admin Panel"), "admin");
-  const changes = calls
-    .slice(begin)
-    .filter((c) =>
-      ["editMessageText", "sendMessage", "deleteMessage"].includes(c.method),
-    );
-  assert.equal(changes.length, 6);
+  const restored = await chat(key, "‹ Back");
+  assert.deepEqual(buttons(restored), buttons(ownerMenu));
   assert.ok(
-    changes.every(
-      (c) => c.method === "editMessageText" && c.body.message_id === 87,
-    ),
+    calls
+      .slice(begin)
+      .filter((c) => c.method === "sendMessage")
+      .every(
+        (c) =>
+          c.body.reply_markup?.keyboard && !c.body.reply_markup.inline_keyboard,
+      ),
   );
   console.log(
-    "Admin navigation, input, cancel and home all reused the same message",
+    "Admin submenus, confirmation, Cancel and Back use the bottom keyboard",
   );
   assert.match((await chat(key, "/admin")).text, /members/);
   assert.ok(!JSON.stringify(calls).includes("web_app"));
