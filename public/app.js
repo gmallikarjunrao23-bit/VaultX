@@ -4,6 +4,11 @@ const $ = (q) => document.querySelector(q),
   root = $("#root"),
   dlg = $("dialog"),
   tg = window.Telegram?.WebApp;
+// Preserve the signed payload before in-app routing changes the hash.
+const launchData =
+  tg?.initData ||
+  new URLSearchParams(location.hash.slice(1)).get("tgWebAppData") ||
+  "";
 tg?.ready();
 tg?.expand();
 let S,
@@ -152,7 +157,7 @@ async function api(body = {}, next) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Telegram": tg?.initData || "",
+        "X-Telegram": launchData,
         "X-Ref": params.get("ref") || "",
       },
       body: JSON.stringify({ rev: U?.rev, ...body }),
@@ -240,7 +245,9 @@ async function api(body = {}, next) {
           stack(
             title("VaultX"),
             esc(e.message),
-            btn("Retry", () => api()),
+            e.message.includes("/app") && tg?.close
+              ? btn("Back to chat", () => tg.close(), "primary")
+              : btn("Retry", () => api()),
           ),
         ) +
         "</main>";
@@ -302,7 +309,7 @@ function nav(p) {
 }
 function route() {
   [page, detail] = (
-    location.hash.slice(1) ||
+    (location.hash.startsWith("#tgWebApp") ? "" : location.hash.slice(1)) ||
     params.get("page") ||
     "home"
   ).split("~");

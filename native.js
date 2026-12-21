@@ -61,6 +61,7 @@ const menu = [
 ];
 const keys = {
   start: "home",
+  app: "app",
   menu: "home",
   files: "market",
   sell: "sell",
@@ -76,6 +77,7 @@ const keys = {
 };
 export const commands = Object.entries({
   start: "Main menu",
+  app: "Open Mini App",
   files: "Buy files",
   sell: "Sell a file",
   history: "My selling history",
@@ -196,12 +198,14 @@ export async function native({
     .find(([p, name]) => [name, translate(p, name)].includes(m.text));
   const route = q
     ? op
-    : m.text === "Review Files" && state.admin?.perms.includes("review")
-      ? "queue"
-      : entry?.[0] ||
-        (cmd?.startsWith("/") && Object.hasOwn(keys, cmd.slice(1))
-          ? keys[cmd.slice(1)]
-          : null);
+    : m.text === "Open Mini App"
+      ? "app"
+      : m.text === "Review Files" && state.admin?.perms.includes("review")
+        ? "queue"
+        : entry?.[0] ||
+          (cmd?.startsWith("/") && Object.hasOwn(keys, cmd.slice(1))
+            ? keys[cmd.slice(1)]
+            : null);
   const run = (a) =>
     store.run((s, db) => action(s, db, key, owner, { rev: u.rev, ...a }));
   const file = (k) => {
@@ -229,6 +233,10 @@ export async function native({
     u.library.filter((l) => !l.refunded).length +
     "</blockquote>";
   if (flow && route && !["category", "submitFile"].includes(route)) save(null);
+  if (route === "app")
+    return send("Tap below to open " + brand + ".", [
+      [app("Launch Mini App", "home")],
+    ]);
   if (route === "home" || route === "accept" || (!route && !flow)) {
     const keyboard = menu.map((row) =>
       row.map(([p, name, style]) => ({
@@ -236,7 +244,8 @@ export async function native({
         style: style || "primary",
       })),
     );
-    keyboard.push([app("Open Mini App", "home")]);
+    // Telegram omits signed initData for reply-keyboard web_app launches.
+    keyboard.push([{ text: "Open Mini App", style: "primary" }]);
     const canReview = state.admin?.perms.includes("review");
     if (canReview) keyboard.push([{ text: "Review Files", style: "success" }]);
     if (q)

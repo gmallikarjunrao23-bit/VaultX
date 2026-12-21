@@ -152,7 +152,15 @@ try {
   assert.equal(menu[0][0].text, "Buy Files");
   assert.equal(menu[0][0].style, "success");
   assert.equal(menu[1][0].style, "primary");
-  assert.ok(menu.flat().some((b) => b.web_app?.url.includes("page=home")));
+  assert.ok(menu.flat().every((b) => !b.web_app));
+  assert.equal(
+    calls.find((c) => c.method === "setChatMenuButton").body.menu_button.type,
+    "web_app",
+  );
+  for (const text of ["Open Mini App", "/app"]) {
+    const launch = (await chat(text)).reply_markup.inline_keyboard[0][0];
+    assert.equal(launch.web_app.url, "https://example.org/?page=home");
+  }
   assert.match((await chat("My Wallet")).text, /525 Vault Coins/);
   assert.match((await chat("Buy Files")).text, /Choose a file/);
   assert.equal(
@@ -165,6 +173,44 @@ try {
       .callback_data,
     "queue",
   );
+  if (process.env.TEST_LAUNCH) {
+    const { chromium } = await import("playwright");
+    const browser = await chromium.launch({
+      executablePath: process.env.CHROME || "/usr/bin/chromium",
+    });
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 390, height: 844 },
+      });
+      page.setDefaultTimeout(30000);
+      await page.route("https://telegram.org/**", (r) => r.abort());
+      await page.goto(
+        base +
+          "/?page=wallet#tgWebAppData=" +
+          encodeURIComponent(auth(78905643)) +
+          "&tgWebAppVersion=9.0",
+      );
+      await page.locator("header h2").getByText("My Wallet").waitFor();
+      assert.equal(await page.evaluate(() => U.balance), 525);
+      await page.goto(base + "/?page=home");
+      await page
+        .getByText(/send \/app/)
+        .first()
+        .waitFor();
+      await page.addInitScript((data) => {
+        window.Telegram = {
+          WebApp: { initData: data, ready() {}, expand() {} },
+        };
+      }, auth(78905643));
+      await page.reload();
+      await page.waitForSelector(".hero");
+      console.log(
+        "Signed mobile launch, missing login recovery and SDK launch passed",
+      );
+    } finally {
+      await browser.close();
+    }
+  }
   console.log("Native keyboard, wallet, shop and review access passed");
   console.log("Star invoice and delivery passed");
   console.log(

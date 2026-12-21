@@ -80,6 +80,13 @@ export async function startBot(store, owner, branding, settings) {
     recent = new Map();
   if (branding && me.username.toLowerCase() !== branding.bot)
     throw Error("Clone identity does not match the approved bot");
+  api("setChatMenuButton", {
+    menu_button: {
+      type: "web_app",
+      text: "Open App",
+      web_app: { url: APP_URL.replace(/\/$/, "") + "/" },
+    },
+  }).catch(() => console.error("Could not set Mini App menu button"));
   api("setMyCommands", { commands }).catch(() =>
     console.error("Could not set bot commands"),
   );

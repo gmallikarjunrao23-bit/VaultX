@@ -119,6 +119,10 @@ function authenticate(req, res) {
     return { key, name: "Explorer", ref: req.headers["x-ref"] };
   }
   const params = new URLSearchParams(req.headers["x-telegram"]);
+  check(
+    params.has("hash"),
+    "Close this window and send /app in the bot. Tap Launch Mini App.",
+  );
   const hash = Buffer.from(params.get("hash") || "", "hex");
   params.delete("hash");
   params.sort();
@@ -130,7 +134,7 @@ function authenticate(req, res) {
     hash.length === 32 &&
       timingSafeEqual(hash, expected) &&
       Math.abs(Date.now() / 1000 - Number(params.get("auth_date"))) < 3600,
-    "Open VaultX again from Telegram.",
+    "Your login expired or could not be verified. Close this window and send /app for a fresh login.",
   );
   const profile = JSON.parse(params.get("user"));
   return {
