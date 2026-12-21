@@ -1,6 +1,6 @@
 FROM node:24-bookworm-slim AS design
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends librsvg2-bin fonts-lato fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends librsvg2-bin ffmpeg fonts-lato fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
 COPY banners.js package.json ./
 RUN node banners.js
 COPY *.js ./
@@ -13,7 +13,7 @@ FROM node:24-bookworm-slim
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends clamav clamav-freshclam ca-certificates gosu && rm -rf /var/lib/apt/lists/*
 COPY package*.json ./
-COPY *.js start.sh ./
+COPY server.js core.js native.js telegram.js operations.js backup.js start.sh ./
 COPY public/hero.png public/hero.png
 COPY catalog catalog
 COPY --from=design /app/public/cards public/cards

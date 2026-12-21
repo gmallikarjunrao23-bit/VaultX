@@ -25,29 +25,39 @@ async function api(method, body) {
   if (!r.ok) throw new Error(method);
   return r.result;
 }
-// Telegram keeps a reusable media ID after the first upload of each design.
+// Each illustration has a motion and a still edition. Cache Telegram file IDs
+// separately because Telegram cannot reuse an animation ID as a photo.
 const cardIds = new Map();
+const editions = [
+  ["sendAnimation", "animation", "mp4", "video/mp4"],
+  ["sendPhoto", "photo", "png", "image/png"],
+];
+
 async function sendCard(name, chat_id, caption, reply_markup) {
   const body = { chat_id, caption, parse_mode: "HTML", reply_markup };
-  const file = "public/cards/" + name + ".png";
-  if (name && caption.length <= 1024 && /^[a-zA-Z]+$/.test(name) && existsSync(file)) {
-    try {
-      if (cardIds.has(name)) {
-        return await api("sendPhoto", { ...body, photo: cardIds.get(name) });
+  if (name && caption.length <= 1024 && /^[a-zA-Z]+$/.test(name)) {
+    for (const [method, field, extension, mime] of editions) {
+      const asset = name + "." + extension;
+      const file = "public/cards/" + asset;
+      if (!existsSync(file)) continue;
+      try {
+        const cached = cardIds.get(asset);
+        if (cached) return await api(method, { ...body, [field]: cached });
+        const form = new FormData();
+        form.set("chat_id", chat_id);
+        form.set("caption", caption);
+        form.set("parse_mode", "HTML");
+        form.set("reply_markup", JSON.stringify(reply_markup));
+        form.set(field, new Blob([readFileSync(file)], { type: mime }), asset);
+        const sent = await api(method, form);
+        const media = field === "animation" ? sent?.animation : sent?.photo?.at(-1);
+        if (media?.file_id) cardIds.set(asset, media.file_id);
+        return sent;
+      } catch (err) {
+        // Do not resend an uncertain delivery on a timeout.
+        if (err.message !== method) throw err;
+        cardIds.delete(asset);
       }
-      const form = new FormData();
-      form.set("chat_id", chat_id);
-      form.set("caption", caption);
-      form.set("parse_mode", "HTML");
-      form.set("reply_markup", JSON.stringify(reply_markup));
-      form.set("photo", new Blob([readFileSync(file)], { type: "image/png" }), name + ".png");
-      const sent = await api("sendPhoto", form);
-      const photoId = sent?.photo?.at(-1)?.file_id;
-      if (photoId) cardIds.set(name, photoId);
-      return sent;
-    } catch (err) {
-      cardIds.delete(name);
-      if (err.message !== "sendPhoto") throw err;
     }
   }
   return api("sendMessage", { chat_id, text: caption, parse_mode: "HTML", reply_markup });
@@ -151,8 +161,8 @@ export async function startBot(store, owner, branding, settings) {
       };
       if (photo) return api("sendPhoto", { ...base, photo, caption: text });
       if (card && !q) return sendCard(card, key, text, base.reply_markup);
-      // A photo message cannot be edited using editMessageText.
-      if (q && !m.photo)
+      // A media message cannot be edited using editMessageText.
+      if (q && !m.photo && !m.animation && !m.document)
         return api("editMessageText", {
           ...base,
           text,

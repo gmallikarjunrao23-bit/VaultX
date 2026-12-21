@@ -103,15 +103,15 @@ const details = (p) =>
   escape(p.name) +
   "</b>\n" +
   escape(p.description.slice(0, 1800)) +
-  "\n<blockquote>File: " +
+  "\n\n<blockquote><b>File</b>   ·   " +
   escape(p.file) +
   "\nPrice: " +
   p.price +
   " credits\nRequested reward: " +
   p.ask +
-  " credits\nFile ID: " +
+  " credits\nFile ID   ·   <code>" +
   p.id +
-  "\nStatus: " +
+  "</code>\nStatus   ·   " +
   status(p) +
   "</blockquote>";
 const movieCard = (x) =>
@@ -373,11 +373,11 @@ export async function native({
       short = amount - u.balance;
     return send(
       movieCard(movie) +
-        "\n\n<blockquote>Price: " +
+        "\n\n<blockquote><b>Price</b>   ·   " +
         amount +
-        " credits\nBalance: " +
+        " credits\n<b>Balance</b>   ·   " +
         u.balance +
-        " credits</blockquote>" +
+        " credits</blockquote>\n" +
         (owned(id)
           ? "Already purchased."
           : short > 0
@@ -646,13 +646,13 @@ export async function native({
         escape(p.name) +
         "</b>\n" +
         escape(p.description) +
-        "\n<blockquote>Price: " +
+        "\n\n<blockquote><b>Price</b>   ·   " +
         p.current +
-        " credits\nYour balance: " +
+        " credits\n<b>Balance</b>   ·   " +
         u.balance +
-        " credits\nLicense: " +
+        " credits</blockquote>\n<b>License</b>   ·   " +
         escape(p.license) +
-        "</blockquote>" +
+        "\n" +
         (u.balance < p.current && !owned(id)
           ? "You need " + (p.current - u.balance) + " more credits."
           : ""),
@@ -685,11 +685,8 @@ export async function native({
     }
     return show(
       route === "pay"
-        ? "✅ Paid " +
-            price +
-            " credits. Saved in My Files.\nReceipt: " +
-            receipt
-        : "File sent." + (receipt ? "\nReceipt: " + receipt : ""),
+        ? "✅ <b>Saved in My Files</b>\n\n" + escape(p.name) + "\n<blockquote>Paid   ·   " + price + " credits\nReceipt   ·   <code>" + receipt + "</code></blockquote>"
+        : "📁 <b>File sent</b>" + (receipt ? "\nReceipt   ·   <code>" + receipt + "</code>" : ""),
       usingPanel
         ? [button("Admin Panel", "admin")]
         : [button("Buy Files", "market")],
@@ -707,7 +704,7 @@ export async function native({
       (!route && flow?.type === "input"))
   ) {
     const back = [button("Admin Panel", "admin")];
-    const panel = (text, ...rows) => send(text, [...rows, back, home]);
+    const panel = (text, ...rows) => send("<b>VaultX</b>  /  <i>Admin</i>\n\n" + text, [...rows, back, home]);
     const ask = (label, a) => {
       save({ type: "input", a });
       return send(label, [cancel]);
@@ -715,7 +712,7 @@ export async function native({
     const confirm = (label, a) => {
       const nonce = randomUUID();
       save({ type: "confirm", a, nonce, expires: Date.now() + 300000 });
-      return send("<b>Confirm change</b>\n" + escape(label), [
+      return send("🔐 <b>Confirm change</b>\n\n<blockquote>" + escape(label) + "</blockquote>\n<i>Expires in 5 minutes.</i>", [
         [green("Confirm", "commit:" + nonce), ...cancel],
       ]);
     };
@@ -828,7 +825,7 @@ export async function native({
       };
       save({ type: "input", a });
       return send(
-        "<b>Upload movie · " +
+        "🎬 <b>Upload movie · " +
           (step + 1) +
           "/4 · " +
           movieSteps[step] +
@@ -1253,7 +1250,7 @@ export async function native({
           rights: true,
         };
         const preview =
-          "<b>Review movie</b>\n\n" +
+          "🎬 <b>Ready to publish</b>  ·  ▰▰▰▰\n\n" +
           movieCard(draft) +
           "\n\nFile: " +
           escape((media.file_name || "Telegram video").slice(0, 60)) +

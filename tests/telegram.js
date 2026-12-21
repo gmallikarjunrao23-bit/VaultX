@@ -28,11 +28,13 @@ globalThis.fetch = async (url, options) => {
     options.body instanceof FormData
       ? Object.fromEntries(options.body)
       : JSON.parse(options.body);
-  if (method === "sendPhoto") {
+  if (method === "sendPhoto" || method === "sendAnimation") {
     if (typeof body.reply_markup === "string")
       body.reply_markup = JSON.parse(body.reply_markup);
     assert.ok(body.caption.length <= 1024);
     body.text = body.caption;
+    if (method === "sendAnimation" && body.animation?.name === "daily.mp4")
+      return Response.json({ok:false,error_code:400,description:"Unsupported animation"});
   }
   calls.push({ method, body });
   let result = true;
@@ -80,7 +82,7 @@ async function chat(id, text, data, messageId = n) {
   return calls
     .slice(begin)
     .findLast((c) =>
-      ["editMessageText", "sendPhoto", "sendMessage", "sendInvoice"].includes(
+      ["editMessageText", "sendAnimation", "sendPhoto", "sendMessage", "sendInvoice"].includes(
         c.method,
       ),
     )?.body;
@@ -154,7 +156,7 @@ try {
   assert.ok(
     calls
       .slice(begin)
-      .filter((c) => ["sendMessage","sendPhoto"].includes(c.method))
+      .filter((c) => ["sendMessage","sendPhoto","sendAnimation"].includes(c.method))
       .every(
         (c) =>
           c.body.reply_markup?.keyboard && !c.body.reply_markup.inline_keyboard,
@@ -211,9 +213,9 @@ try {
   );
   assert.ok(!calls.some((c) => c.method === "sendVideo"));
   if (process.env.CHECK_CARDS) {
-    const files = calls.map(c => c.body.photo?.name);
+    const files = calls.map(c => c.body.animation?.name || c.body.photo?.name);
     for (const section of ["home", "admin", "wallet", "daily", "movies", "stars"])
-      assert.ok(files.includes(section + ".png"), "Missing " + section);
+      assert.ok(files.includes(section + (section === "daily" ? ".png" : ".mp4")), "Missing " + section);
   }
   assert.ok(!JSON.stringify(calls).includes("web_app"));
   console.log(
