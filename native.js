@@ -1,6 +1,7 @@
 import {
   action,
   starQuote,
+  movieDelivery,
   manage,
   check,
   download,
@@ -28,6 +29,10 @@ const home = [button("Main Menu", "home")];
 const menu = [
   [["market", "Buy Files", "success"]],
   [
+    ["movies", "🎬 Movies", "success"],
+    ["myMovies", "My Movies"],
+  ],
+  [
     ["library", "My Files"],
     ["wallet", "My Credits"],
   ],
@@ -46,6 +51,7 @@ const keys = {
 
   menu: "home",
   files: "market",
+  movies: "movies",
   sell: "sell",
   history: "seller",
   wallet: "wallet",
@@ -60,6 +66,7 @@ export const commands = Object.entries({
   start: "Main menu",
 
   files: "Buy files",
+  movies: "Browse movies",
   sell: "Sell a file",
   history: "My selling history",
   library: "Download my files",
@@ -270,7 +277,7 @@ export async function native({
     "\n<blockquote>✦ Credits: " +
     u.balance +
     "\nMy files: " +
-    u.library.filter((l) => !l.refunded).length +
+    u.library.filter((l) => !l.refunded && l.kind !== "movie").length +
     "</blockquote>";
   if (flow && route && !["category", "submitFile", "commit"].includes(route))
     save(null);
@@ -301,6 +308,105 @@ export async function native({
       parse_mode: "HTML",
       reply_markup: { keyboard, resize_keyboard: true, is_persistent: true },
     });
+  }
+  if (route === "movies" || route === "myMovies") {
+    const mine = route === "myMovies";
+    const list = state.movies.filter((x) => (mine ? owned(x.id) : !x.hidden));
+    return show(
+      (mine
+        ? "<b>My Movies</b>"
+        : "<b>Movies</b> · " + state.moviePrice + " credits each") +
+        "\n" +
+        (list.length
+          ? mine
+            ? "Choose a movie to receive it again for free."
+            : "Choose a movie to see its price and confirm."
+          : mine
+            ? "Your purchased movies will appear here."
+            : "No movies available yet."),
+      ...pageRows(
+        list,
+        arg,
+        (x) =>
+          button(
+            x.name + (owned(x.id) ? " · Watch" : ""),
+            (owned(x.id) ? "movieGet:" : "movie:") + x.id,
+          ),
+        route,
+      ),
+      [
+        button(
+          mine ? "Browse movies" : "My Movies",
+          mine ? "movies" : "myMovies",
+        ),
+      ],
+    );
+  }
+  if (route === "movie") {
+    const movie = state.movies.find((x) => x.id === id && !x.hidden);
+    check(movie, "Movie unavailable.");
+    const amount = state.moviePrice,
+      short = amount - u.balance;
+    return show(
+      "<b>" +
+        escape(movie.name) +
+        "</b>\n<blockquote>Price: " +
+        amount +
+        " credits\nBalance: " +
+        u.balance +
+        " credits</blockquote>" +
+        (owned(id)
+          ? "Already purchased."
+          : short > 0
+            ? "You need " + short + " more credits."
+            : "Pay once. Watch again from My Movies."),
+      owned(id)
+        ? [green("Watch", "movieGet:" + id)]
+        : short > 0
+          ? [
+              button("My Credits", "wallet"),
+              button("Daily bonus", "daily:" + u.rev),
+            ]
+          : [
+              green(
+                "Confirm · " + amount + " credits",
+                "movieBuy:" + id + ":" + amount + ":" + u.rev,
+              ),
+            ],
+      [button("Back to movies", "movies")],
+    );
+  }
+  if (
+    route === "movieBuy" ||
+    route === "movieGet" ||
+    route === "a_previewMovie"
+  ) {
+    if (route === "movieBuy")
+      run({ op: "movieBuy", id, total: +price, rev: +revision });
+    const { type, fileId, caption } = store.run((s) =>
+      movieDelivery(s, key, owner, id),
+    );
+    try {
+      await api(type === "video" ? "sendVideo" : "sendDocument", {
+        chat_id: key,
+        [type]: fileId,
+        caption,
+        protect_content: true,
+      });
+    } catch {
+      return show(
+        "Delivery failed. Try again or contact support. You won’t be charged again.",
+        [button("Retry", "movieGet:" + id), button("Support", "support")],
+      );
+    }
+    return show(
+      route === "movieBuy"
+        ? "Paid " + price + " credits. Saved in My Movies."
+        : "Movie sent.",
+      usingPanel
+        ? [button("Manage movies", "a_movies")]
+        : [button("My Movies", "myMovies")],
+    );
   }
   if (route === "support")
     return show(
@@ -645,12 +751,72 @@ export async function native({
           ),
         ],
         [button("Manage files", "a_files"), green("Add file", "sell")],
+        [
+          button("Manage movies", "a_movies"),
+          green("Upload movie", "a_uploadMovie"),
+        ],
         [button("Members", "a_users"), button("Payments", "a_payments")],
         [
           button("Credit rates", "a_rates"),
           button("Store settings", "a_settings"),
         ],
         [button("Announcements", "a_news"), button("Admin history", "a_log")],
+      );
+    }
+    if (route === "a_movies")
+      return panel(
+        "<b>Movies</b> · " +
+          s.moviePrice +
+          " credits each\n" +
+          s.movies.length +
+          " titles",
+        [
+          green("Upload movie", "a_uploadMovie"),
+          button("Set movie price", "a_movieRate"),
+        ],
+        ...pageRows(
+          s.movies,
+          arg,
+          (x) =>
+            button(x.name + (x.hidden ? " · Hidden" : ""), "a_movie:" + x.id),
+          "a_movies",
+        ),
+      );
+    if (route === "a_movieRate")
+      return ask(
+        "Set one price for all movies in credits (1–1000000). Existing purchases stay unlocked.",
+        { op: "movieRate", field: "Movie price" },
+      );
+    if (route === "a_uploadMovie")
+      return ask(
+        "Send a Telegram video or an MP4/MKV video document. Use the caption as the movie title or send the title next. Only upload movies you have permission to distribute.",
+        { op: "movieAdd" },
+      );
+    if (route === "a_movie" || route === "a_hideMovie") {
+      const x = s.movies.find((x) => x.id === id);
+      check(x, "Movie not found.");
+      const label = x.hidden ? "List movie" : "Hide movie";
+      if (route === "a_hideMovie")
+        return confirm(label + " · " + x.name + "?", {
+          op: "movieVisibility",
+          id,
+          hidden: !x.hidden,
+        });
+      return panel(
+        "<b>" +
+          escape(x.name) +
+          "</b>\n" +
+          (x.hidden ? "Hidden" : "Listed") +
+          " · " +
+          s.moviePrice +
+          " credits\nBuyers: " +
+          users.filter((v) => v.library.some((l) => l.id === id && !l.refunded))
+            .length,
+        [
+          button("Preview movie", "a_previewMovie:" + id),
+          button(label, "a_hideMovie:" + id, x.hidden ? "success" : "danger"),
+        ],
+        [button("Manage movies", "a_movies")],
       );
     }
     if (route === "a_rates")
@@ -828,7 +994,7 @@ export async function native({
           "\n" +
           v.balance +
           " credits · " +
-          v.library.filter((l) => !l.refunded).length +
+          v.library.filter((l) => !l.refunded && l.kind !== "movie").length +
           " files\nInvited by " +
           (v.ref || "—") +
           " · " +
@@ -916,7 +1082,9 @@ export async function native({
           " credits to " +
           id +
           " and remove access to " +
-          file(l.id).name +
+          (l.kind === "movie"
+            ? s.movies.find((x) => x.id === l.id)?.name
+            : file(l.id).name) +
           "?",
         { op: "refund", id, receipt: price },
       );
@@ -972,6 +1140,39 @@ export async function native({
     if (!route && flow?.type === "input") {
       const a = flow.a,
         value = m.text?.trim();
+      if (a.op === "movieAdd") {
+        let name = value;
+        if (!a.fileId) {
+          const media = m.video || m.document;
+          check(
+            !m.has_protected_content &&
+              media?.file_id &&
+              media.file_unique_id &&
+              (m.video ||
+                (/\.(mp4|mkv)$/i.test(media.file_name || "") &&
+                  ["video/mp4", "video/x-matroska", "video/matroska"].includes(
+                    media.mime_type,
+                  ))),
+            "Send a shareable Telegram video or MP4/MKV video document.",
+          );
+          Object.assign(a, {
+            fileId: media.file_id,
+            unique: media.file_unique_id,
+            type: m.video ? "video" : "document",
+          });
+          name = m.caption?.trim();
+        }
+        if (!name || name.length > 80)
+          return ask("Send the movie title (up to 80 characters).", a);
+        return confirm(
+          "Publish " +
+            name +
+            " for " +
+            s.moviePrice +
+            " credits? Confirm only if you have the rights to distribute it.",
+          { ...a, name, rights: true, price: s.moviePrice },
+        );
+      }
       if (a.op === "replace") {
         check(
           m.document?.file_name?.length <= 90 &&

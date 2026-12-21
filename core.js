@@ -108,6 +108,8 @@ export function storage(path) {
         s.payments ??= {};
         s.paymentExceptions ??= [];
         s.broadcasts ??= [];
+        s.movies ??= [];
+        s.moviePrice ??= 50;
         const result = fn(s, db);
         const updated = JSON.stringify(s);
         if (updated !== raw)
@@ -304,6 +306,31 @@ export function action(s, db, key, owner, a, t = Date.now()) {
       break;
     }
 
+    case "movieBuy": {
+      check(!s.paused.includes("checkout"), "Purchases are paused.");
+      const movie = byId(s.movies, a.id);
+      check(
+        !movie.hidden && !owns(u, movie),
+        "Movie unavailable or already purchased. Check My Movies.",
+      );
+      check(a.total === s.moviePrice, "Price changed. Open Movies again.");
+      const paid = s.moviePrice;
+      check(
+        u.balance >= paid,
+        "You need " + (paid - u.balance) + " more credits.",
+      );
+      const tx = ledger(u, -paid, "Movie · " + movie.name, t, "Order", {
+        movie: movie.id,
+      });
+      u.library.unshift({
+        kind: "movie",
+        id: movie.id,
+        receipt: tx.id,
+        paid,
+        t,
+      });
+      return tx.id;
+    }
     case "checkout": {
       check(a.ids?.length === 1);
       const p = prod(a.ids[0]);
@@ -429,6 +456,10 @@ export function snapshot(s, key, owner, t = Date.now()) {
     u,
     config: s.config,
     starRate: s.starRate,
+    moviePrice: s.moviePrice,
+    movies: s.movies
+      .filter((p) => !p.hidden || owns(u, p) || key === owner)
+      .map(({ id, name, hidden }) => ({ id, name, hidden })),
     admin: perms.length ? { perms } : null,
     categories,
     products: s.products
@@ -440,6 +471,20 @@ export function snapshot(s, key, owner, t = Date.now()) {
           perms.includes("review"),
       )
       .map((p) => ({ ...p, current: price(p, t) })),
+  };
+}
+export function movieDelivery(s, key, owner, id) {
+  const u = s.users[key],
+    movie = byId(s.movies, id);
+  check(u?.joined && !u.banned, "Account unavailable.");
+  const purchase = u.library.find(
+    (l) => l.kind === "movie" && l.id === id && !l.refunded,
+  );
+  check(key === owner || purchase, "Buy this movie first.");
+  return {
+    type: movie.type,
+    fileId: movie.fileId,
+    caption: movie.name + (purchase ? "\nReceipt: " + purchase.receipt : ""),
   };
 }
 export function manage(s, key, owner, a, t = Date.now(), db, data) {
@@ -454,6 +499,48 @@ export function manage(s, key, owner, a, t = Date.now(), db, data) {
   if (v) check(v.joined);
   let message = "Saved.";
   switch (a.op) {
+    case "movieAdd": {
+      check(
+        a.rights === true &&
+          ["video", "document"].includes(a.type) &&
+          a.price === s.moviePrice,
+        "Check the price and permission to distribute this movie.",
+      );
+      const name = str(a.name, 80),
+        fileId = str(a.fileId, 2048),
+        unique = str(a.unique, 256);
+      check(
+        !s.movies.some(
+          (x) =>
+            x.unique === unique || x.name.toLowerCase() === name.toLowerCase(),
+        ),
+        "This movie or title already exists.",
+      );
+      s.movies.unshift({
+        id: "m" + id(),
+        name,
+        fileId,
+        unique,
+        type: a.type,
+        hidden: false,
+        added: t,
+      });
+      message = name + " is now available for " + s.moviePrice + " credits.";
+      break;
+    }
+    case "movieRate":
+      s.moviePrice = num(a.value, 1, 1000000);
+      message = "Each movie now costs " + s.moviePrice + " credits.";
+      break;
+    case "movieVisibility": {
+      const movie = byId(s.movies, a.id);
+      check(movie.hidden !== a.hidden && typeof a.hidden === "boolean");
+      movie.hidden = a.hidden;
+      message = a.hidden
+        ? "Movie hidden. Existing buyers keep access."
+        : "Movie listed.";
+      break;
+    }
     case "rate":
       check(Object.hasOwn(defaults, a.field));
       s.config[a.field] = num(a.value, 0, 10000);

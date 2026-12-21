@@ -32,12 +32,13 @@ export async function member(user_id, channel = CHANNEL) {
     ["creator", "member", "administrator"].includes(m.status) || m.is_member
   );
 }
-const sections = "market sell wallet daily refer library seller support".split(
-  " ",
-);
+const sections =
+  "market sell wallet daily refer library seller support movies myMovies".split(
+    " ",
+  );
 const labels = {
-  te: "ఫైళ్లు కొనండి|ఫైళ్లు అమ్మండి|నా క్రెడిట్లు|రోజువారీ బోనస్|ఆహ్వానించండి|నా ఫైళ్లు|నా అమ్మకాలు|సహాయం",
-  hi: "फ़ाइल खरीदें|फ़ाइल बेचें|मेरे क्रेडिट|दैनिक बोनस|आमंत्रण|मेरी फ़ाइलें|मेरी बिक्री|सहायता",
+  te: "ఫైళ్లు కొనండి|ఫైళ్లు అమ్మండి|నా క్రెడిట్లు|రోజువారీ బోనస్|ఆహ్వానించండి|నా ఫైళ్లు|నా అమ్మకాలు|సహాయం|🎬 సినిమాలు|నా సినిమాలు",
+  hi: "फ़ाइल खरीदें|फ़ाइल बेचें|मेरे क्रेडिट|दैनिक बोनस|आमंत्रण|मेरी फ़ाइलें|मेरी बिक्री|सहायता|🎬 फ़िल्में|मेरी फ़िल्में",
 };
 const cb = (text, callback_data) => ({
   text,

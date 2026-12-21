@@ -59,7 +59,7 @@ let n = 2;
 async function chat(id, text, data, messageId = n) {
   const message = {
     chat: { id, type: "private" },
-    text,
+    ...(text && typeof text === "object" ? text : { text }),
     from: { id, first_name: "Member" },
     message_id: messageId,
   };
@@ -100,6 +100,8 @@ try {
     menu.reply_markup.keyboard.flat().map((b) => b.text),
     [
       "Buy Files",
+      "🎬 Movies",
+      "My Movies",
       "My Files",
       "My Credits",
       "Daily Bonus",
@@ -153,6 +155,29 @@ try {
     "Admin submenus, confirmation, Cancel and Back use the bottom keyboard",
   );
   assert.match((await chat(key, "/admin")).text, /members/);
+  assert.match((await chat(key, "Upload movie")).text, /Telegram video/);
+  const upload = await chat(key, {
+    video: {
+      file_id: "videoA",
+      file_unique_id: "uniqueA",
+      file_size: 200000000,
+    },
+    caption: "Our film",
+  });
+  assert.match(upload.text, /Our film for 50 credits/);
+  assert.match((await chat(key, "Confirm")).text, /now available/);
+  const viewer = 888111;
+  await chat(viewer, "/start");
+  await chat(viewer, null, "accept:en");
+  const movies = await chat(viewer, "🎬 Movies");
+  assert.match(movies.text, /50 credits each/);
+  const view = await chat(
+    viewer,
+    null,
+    movies.reply_markup.inline_keyboard[0][0].callback_data,
+  );
+  assert.match(view.text, /45 more credits/);
+  assert.ok(!calls.some((c) => c.method === "sendVideo"));
   assert.ok(!JSON.stringify(calls).includes("web_app"));
   console.log(
     "Bot-only onboarding, channel gate, commands, payments and retired routes passed",

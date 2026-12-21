@@ -273,3 +273,69 @@ test("failure to scan blocks file uploads", async () => {
     /safety check/,
   );
 });
+test("movie price, owner-only uploads, replay safety, delivery recovery and refund", async () => {
+  const { native } = await import("../native.js");
+  const { get, run, call } = fixture();
+  const admin = (a, k = "1") => run((s) => manage(s, k, "1", a));
+  const movie = {
+    op: "movieAdd",
+    type: "video",
+    name: "Test movie",
+    fileId: "secureId",
+    unique: "abc",
+    rights: true,
+    price: 50,
+  };
+  assert.throws(() => admin(movie, "2"));
+  assert.throws(() => admin({ ...movie, rights: false }));
+  admin(movie);
+  assert.throws(() => admin(movie));
+  const { id } = get().movies[0];
+  assert.equal(get().movies[0].fileId, undefined);
+  assert.equal(
+    get().products.some((p) => p.id === id),
+    false,
+  );
+  const delivered = [];
+  let failed = true;
+  const tap = (data, key = "2") =>
+    native({
+      store: { run },
+      key,
+      owner: "1",
+      state: get(key),
+      m: {},
+      q: { data },
+      op: data.split(":")[0],
+      translate: (k, n) => n,
+      send: (text, rows) => ({ text, rows }),
+      api: async (method, body) => {
+        if (failed) throw Error("offline");
+        delivered.push({ method, body });
+      },
+    });
+  await assert.rejects(tap("movieGet:" + id));
+  assert.throws(() => call("2", "movieBuy", { id, total: 50 }), /45 more/);
+  const user = get().u.id;
+  admin({ op: "adjust", id: user, amount: 95, reason: "test" });
+  const buy = (await tap("movie:" + id)).rows[0][0].callback_data;
+  admin({ op: "movieRate", value: 51 });
+  await assert.rejects(tap(buy), /Price changed/);
+  admin({ op: "movieRate", value: 50 });
+  const resp = await tap(buy);
+  assert.match(resp.text, /Delivery failed/);
+  assert.equal(get().u.balance, 50);
+  await assert.rejects(tap(buy));
+  await assert.rejects(tap("movieGet:" + id, "3"));
+  failed = false;
+  await tap(resp.rows[0][0].callback_data);
+  assert.equal(delivered[0].method, "sendVideo");
+  assert.equal(delivered[0].body.video, "secureId");
+  admin({ op: "movieVisibility", id, hidden: true });
+  assert.equal(get("3").movies.length, 0);
+  await tap("movieGet:" + id);
+  assert.equal(get().u.balance, 50);
+  admin({ op: "refund", id: user, receipt: get().u.library[0].receipt });
+  assert.equal(get().u.balance, 100);
+  await assert.rejects(tap("movieGet:" + id));
+});
