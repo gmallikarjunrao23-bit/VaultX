@@ -3,5 +3,6 @@
 !*.js
 !start.sh
 !public/
+public/*
+!public/hero.png
 !catalog/
-!vendor/

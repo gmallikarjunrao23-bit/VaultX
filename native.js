@@ -1,5 +1,7 @@
 import {
   action,
+  starQuote,
+  manage,
   check,
   download,
   permissions,
@@ -23,45 +25,25 @@ const green = (name, data) => button(name, data, "success");
 const red = (name, data) => button(name, data, "danger");
 const cancel = [red("Cancel", "home")];
 const home = [button("Main Menu", "home")];
-const app = (name, page) => ({
-  text: name,
-  style: "primary",
-  web_app: {
-    url:
-      process.env.APP_URL.replace(/\/$/, "") +
-      (page === "admin" ? "/admin" : "/?page=" + page),
-  },
-});
 const menu = [
   [["market", "Buy Files", "success"]],
   [
+    ["library", "My Files"],
+    ["wallet", "My Credits"],
+  ],
+  [
     ["daily", "Daily Bonus"],
-    ["box", "Mystery Box", "success"],
-  ],
-  [
-    ["refer", "Refer & Earn"],
-    ["redeem", "Redeem Code"],
-  ],
-  [
-    ["profile", "My Stats"],
-    ["leaders", "Leaderboard"],
-  ],
-  [
-    ["wallet", "My Wallet"],
-    ["support", "Support"],
+    ["refer", "Invite Friends"],
   ],
   [
     ["sell", "Sell Your File", "success"],
-    ["seller", "My Selling History"],
+    ["seller", "My Sales"],
   ],
-  [
-    ["library", "My Files"],
-    ["more", "More"],
-  ],
+  [["support", "Support"]],
 ];
 const keys = {
   start: "home",
-  app: "app",
+
   menu: "home",
   files: "market",
   sell: "sell",
@@ -73,26 +55,25 @@ const keys = {
   admin: "admin",
   cancel: "home",
   buy: "stars",
-  redeem: "redeem",
 };
 export const commands = Object.entries({
   start: "Main menu",
-  app: "Open Mini App",
+
   files: "Buy files",
   sell: "Sell a file",
   history: "My selling history",
   library: "Download my files",
-  wallet: "Check my coins",
-  buy: "Buy coins with Stars",
+  wallet: "My credits",
+  buy: "Buy credits with Stars",
   daily: "Claim daily bonus",
-  redeem: "Use a code",
+
   cancel: "Cancel and go back",
   help: "Get help",
   paysupport: "Get help with a payment",
-  admin: "Admin tools",
 }).map(([command, description]) => ({ command, description }));
 const status = (p) =>
   ({
+    Draft: "Not listed",
     Pending: "Waiting for approval",
     "Under Review": "Admin is checking your file",
     Published: "Approved · Reward paid",
@@ -109,9 +90,9 @@ const details = (p) =>
   escape(p.file) +
   "\nPrice: " +
   p.price +
-  " VC\nRequested reward: " +
+  " credits\nRequested reward: " +
   p.ask +
-  " VC\nFile ID: " +
+  " credits\nFile ID: " +
   p.id +
   "\nStatus: " +
   status(p) +
@@ -158,17 +139,31 @@ export async function notifyFile(store, api, owner, user, op, id) {
           (publicFile(p)
             ? "✅ Approved. " +
               p.ask +
-              " VC added to your wallet. Buyers can now find this file in Buy Files."
+              " credits added to your wallet. Buyers can now find this file in Buy Files."
             : status(p)) +
           "\n" +
           escape(p.reason),
         reply_markup: {
-          inline_keyboard: [[button("My Selling History", "seller")]],
+          inline_keyboard: [[button("My Sales", "seller")]],
         },
       };
     }
   });
   if (msg) await api("sendMessage", { ...msg, parse_mode: "HTML" });
+}
+async function checkedFile(api, fileId) {
+  const info = await api("getFile", { file_id: fileId });
+  const res = await fetch(
+    "https://api.telegram.org/file/bot" +
+      process.env.BOT_TOKEN +
+      "/" +
+      info.file_path,
+    { signal: AbortSignal.timeout(20000) },
+  );
+  check(res.ok, "Upload failed. Please try again.");
+  const data = Buffer.from(await res.arrayBuffer()).toString("base64");
+  await scanUpload(data, process.env.DATA_DIR || ".");
+  return data;
 }
 export async function native({
   store,
@@ -198,14 +193,12 @@ export async function native({
     .find(([p, name]) => [name, translate(p, name)].includes(m.text));
   const route = q
     ? op
-    : m.text === "Open Mini App"
-      ? "app"
-      : m.text === "Review Files" && state.admin?.perms.includes("review")
-        ? "queue"
-        : entry?.[0] ||
-          (cmd?.startsWith("/") && Object.hasOwn(keys, cmd.slice(1))
-            ? keys[cmd.slice(1)]
-            : null);
+    : m.text === "Admin Panel"
+      ? "admin"
+      : entry?.[0] ||
+        (cmd?.startsWith("/") && Object.hasOwn(keys, cmd.slice(1))
+          ? keys[cmd.slice(1)]
+          : null);
   const run = (a) =>
     store.run((s, db) => action(s, db, key, owner, { rev: u.rev, ...a }));
   const file = (k) => {
@@ -225,18 +218,15 @@ export async function native({
   const menuTitle =
     "<b>" +
     brand +
-    "</b> · " +
+    "</b>  ·  " +
     escape(u.name) +
-    "\n<blockquote>Balance: " +
+    "\n<blockquote>✦ Credits: " +
     u.balance +
-    " VC\nMy files: " +
+    "\nMy files: " +
     u.library.filter((l) => !l.refunded).length +
     "</blockquote>";
-  if (flow && route && !["category", "submitFile"].includes(route)) save(null);
-  if (route === "app")
-    return send("Tap below to open " + brand + ".", [
-      [app("Launch Mini App", "home")],
-    ]);
+  if (flow && route && !["category", "submitFile", "commit"].includes(route))
+    save(null);
   if (route === "home" || route === "accept" || (!route && !flow)) {
     const keyboard = menu.map((row) =>
       row.map(([p, name, style]) => ({
@@ -244,10 +234,8 @@ export async function native({
         style: style || "primary",
       })),
     );
-    // Telegram omits signed initData for reply-keyboard web_app launches.
-    keyboard.push([{ text: "Open Mini App", style: "primary" }]);
-    const canReview = state.admin?.perms.includes("review");
-    if (canReview) keyboard.push([{ text: "Review Files", style: "success" }]);
+    if (state.admin?.perms.includes("review"))
+      keyboard.push([{ text: "Admin Panel", style: "success" }]);
     if (q)
       await api("deleteMessage", {
         chat_id: key,
@@ -276,91 +264,106 @@ export async function native({
           url: "https://t.me/" + (branding?.support || "@DEVILHASHJ").slice(1),
         },
       ],
-      [app("My support tickets", "support")],
     );
-  if (route === "wallet" || route === "stars")
+  if (route === "wallet" || route === "ledger") {
+    const page = Math.max(
+      0,
+      Math.min(Math.floor((u.history.length - 1) / 6), Number(arg) || 0),
+    );
     return show(
-      "<b>My Wallet</b>\n<blockquote>" +
+      "<b>My Credits</b>\n<blockquote>✦ " +
         u.balance +
-        " Vault Coins (VC)</blockquote>" +
-        (state.starRate
-          ? "⭐ " + state.starRate + " Stars = 100 VC"
-          : "Coin sales are paused.") +
-        "\n\n" +
+        " credits\nID: " +
+        u.id +
+        "</blockquote>\n" +
         u.history
-          .slice(0, 4)
+          .slice(page * 6, page * 6 + 6)
           .map(
             (x) =>
-              escape(x.reason.slice(0, 130)) +
+              new Date(x.t).toISOString().slice(0, 10) +
+              " · " +
+              escape(x.reason.slice(0, 95)) +
               " · " +
               (x.amount > 0 ? "+" : "") +
               x.amount +
-              " VC",
+              "\n<code>" +
+              x.id +
+              "</code>",
           )
           .join("\n"),
-      ...[
-        ...(state.starRate ? [[app("⭐ Buy coins", "wallet")]] : []),
-        [app("Coin history", "wallet")],
-      ],
+      ...(state.starRate ? [[green("Buy Credits · ⭐", "stars")]] : []),
+      ...(page ? [[button("Newer", "ledger:" + (page - 1))]] : []),
+      ...(u.history.length > (page + 1) * 6
+        ? [[button("Older", "ledger:" + (page + 1))]]
+        : []),
     );
+  }
+  if (route === "stars")
+    return show(
+      state.starRate
+        ? "<b>Buy Credits</b>\nPay with Telegram Stars. Credits can only be used here."
+        : "Credit purchases are paused.",
+      ...(state.starRate
+        ? [100, 500, 1000].map((n) => [
+            green(
+              n + " credits · " + (n * state.starRate) / 100 + " ⭐",
+              "invoice:" + n + ":" + state.starRate,
+            ),
+          ])
+        : []),
+    );
+  if (route === "invoice") {
+    const quote = store.run((s) =>
+      starQuote(s, key, { coins: +id, rate: +price }),
+    );
+    return api("sendInvoice", {
+      chat_id: key,
+      ...quote,
+      start_parameter: "credits",
+    });
+  }
   if (route === "refer")
     return show(
-      "<b>Invite friends</b>\nEarn " +
+      "<b>Invite friends</b>\nQualified invites: " +
+        u.history.filter((h) => h.kind === "Referral").length +
+        " · Limit 10 per day\nEarn " +
         state.config.referral +
-        " VC when a friend checks in twice, at least 24 hours after joining.\n\nhttps://t.me/" +
+        " credits when a friend checks in twice, at least 24 hours after joining.\n\nhttps://t.me/" +
         me.username +
         "?start=" +
         u.id,
     );
-  if (route === "profile")
-    return show(
-      menuTitle +
-        "\nID: " +
-        u.id +
-        "\nLevel: " +
-        (Math.floor(u.xp / 100) + 1) +
-        "\nDaily streak: " +
-        u.streak,
-      [app("Edit profile", "profile")],
-    );
-  if (route === "leaders")
-    return show(
-      "<b>Top players</b>\n" +
-        ([...state.board]
-          .sort((a, b) => b.stats[0].XP - a.stats[0].XP)
-          .slice(0, 10)
-          .map(
-            (x, i) =>
-              i + 1 + ". " + escape(x.name) + " · " + x.stats[0].XP + " XP",
-          )
-          .join("\n") || "No players yet."),
-      [app("All rankings", "leaders")],
-    );
-  if (route === "more")
-    return show(
-      "<b>More</b>",
-      [app("My Farm", "farm"), app("Tasks", "missions")],
-      [
-        button("Free spin", "spin:" + u.rev),
-        button("Harvest all", "harvest:" + u.rev),
-      ],
-      [app("Teams", "teams"), app("Premium", "premium")],
-      [app("Gifts", "gift"), app("Wishlist", "wish")],
-      ...(!branding ? [[app("Clone Bot", "clone")]] : []),
-      [app("Settings", "settings"), app("All features", "more")],
-    );
-  if (["daily", "box", "spin", "harvest"].includes(route))
-    return show("🎁 <b>" + escape(note || run({ op: route })) + "</b>", [
-      button("My Wallet", "wallet"),
+  if (route === "daily")
+    return show("<b>" + escape(note || run({ op: "daily" })) + "</b>", [
+      button("My Credits", "wallet"),
     ]);
-  if (route === "redeem") {
-    save({ type: "code" });
-    return send("Send your code here.", [cancel]);
+  if (route === "find") {
+    save({ type: "search" });
+    return send("Send a file name or keyword.", [cancel]);
   }
-  if (!route && flow?.type === "code") {
-    const result = run({ op: "redeem", code: m.text });
+  if (!route && flow?.type === "search") {
+    check(m.text?.trim(), "Send a keyword.");
+    const list = state.products.filter(
+      (p) =>
+        publicFile(p) &&
+        (p.name + " " + p.category + " " + p.description)
+          .toLowerCase()
+          .includes(m.text.trim().toLowerCase()),
+    );
     save(null);
-    return show(escape(result));
+    return show(
+      list.length
+        ? "Matches · " +
+            list.length +
+            (list.length > 15 ? " (first 15 shown)" : "")
+        : "No files found.",
+      ...list
+        .slice(0, 15)
+        .map((p) => [
+          button(p.name + " · " + p.current + " credits", "item:" + p.id),
+        ]),
+      [button("Search again", "find")],
+    );
   }
   if (
     route === "market" ||
@@ -384,7 +387,7 @@ export async function native({
     const title = {
       market: "Buy Files",
       library: "My Files",
-      seller: "My Selling History",
+      seller: "My Sales",
       queue: "Files to review",
     }[route];
     return show(
@@ -404,9 +407,9 @@ export async function native({
                 : route === "market"
                   ? owned(p.id)
                     ? "Owned"
-                    : p.current + " VC"
+                    : p.current + " credits"
                   : route === "queue"
-                    ? p.ask + " VC"
+                    ? p.ask + " credits"
                     : "Download"),
             { market: "item", library: "get", seller: "mine", queue: "review" }[
               route
@@ -416,12 +419,11 @@ export async function native({
           ),
         route,
       ),
-      [
-        app(
-          route === "market" ? "Search files" : "Open in Mini App",
-          route === "queue" ? "admin" : route,
-        ),
-      ],
+      ...(route === "market"
+        ? [[button("Search files", "find")]]
+        : route === "queue"
+          ? [[button("Admin Panel", "admin")]]
+          : []),
     );
   }
   if (route === "item") {
@@ -434,7 +436,7 @@ export async function native({
         : u.balance < p.current
           ? [
               [
-                app("⭐ Buy coins", "wallet"),
+                ...(state.starRate ? [button("⭐ Buy credits", "stars")] : []),
                 button("Daily bonus", "daily:" + u.rev),
               ],
             ]
@@ -442,7 +444,7 @@ export async function native({
               [
                 green(
                   p.current
-                    ? "Confirm purchase · " + p.current + " VC"
+                    ? "Confirm purchase · " + p.current + " credits"
                     : "Get free file",
                   "pay:" + id + ":" + p.current + ":" + u.rev,
                 ),
@@ -455,13 +457,13 @@ export async function native({
         escape(p.description) +
         "\n<blockquote>Price: " +
         p.current +
-        " VC\nYour balance: " +
+        " credits\nYour balance: " +
         u.balance +
-        " VC\nLicense: " +
+        " credits\nLicense: " +
         escape(p.license) +
         "</blockquote>" +
         (u.balance < p.current && !owned(id)
-          ? "You need " + (p.current - u.balance) + " more VC."
+          ? "You need " + (p.current - u.balance) + " more credits."
           : ""),
       ...rows,
       [button("Back to files", "market")],
@@ -469,8 +471,10 @@ export async function native({
   }
   if (route === "pay" || route === "get") {
     const p = file(id);
-    if (route === "pay")
-      run({ op: "checkout", ids: [id], total: +price, rev: +revision });
+    const receipt =
+      route === "pay"
+        ? run({ op: "checkout", ids: [id], total: +price, rev: +revision })
+        : u.library.find((l) => l.id === id && !l.refunded)?.receipt;
     const data = store.run((s, db) =>
       download(
         s,
@@ -490,31 +494,529 @@ export async function native({
     }
     return show(
       route === "pay"
-        ? "✅ Paid " + price + " VC. Saved in My Files."
-        : "File sent.",
+        ? "✅ Paid " +
+            price +
+            " credits. Saved in My Files.\nReceipt: " +
+            receipt
+        : "File sent." + (receipt ? "\nReceipt: " + receipt : ""),
       [button("Buy Files", "market")],
     );
   }
-  if (route === "admin") {
-    check(state.admin, "Admin access required.");
-    return show(
-      "<b>Admin</b>",
-      ...(state.admin.perms.includes("review")
-        ? [[green("Review files", "queue")]]
-        : []),
-      [app("Open admin panel", "admin")],
+  if (route === "admin" && key !== owner) {
+    check(state.admin?.perms.includes("review"), "Admin access required.");
+    return show("<b>File reviews</b>", [green("Review files", "queue")]);
+  }
+  if (
+    key === owner &&
+    (route === "admin" ||
+      route?.startsWith("a_") ||
+      route === "commit" ||
+      (!route && flow?.type === "input"))
+  ) {
+    const back = [button("Admin Panel", "admin")];
+    const panel = (text, ...rows) => send(text, [...rows, back, home]);
+    const ask = (label, a) => {
+      save({ type: "input", a });
+      return send(label, [cancel]);
+    };
+    const confirm = (label, a) => {
+      const nonce = randomUUID();
+      save({ type: "confirm", a, nonce, expires: Date.now() + 300000 });
+      return send("<b>Confirm change</b>\n" + escape(label), [
+        [green("Confirm", "commit:" + nonce), ...cancel],
+      ]);
+    };
+    if (route === "commit") {
+      check(
+        flow?.type === "confirm" &&
+          flow.nonce === id &&
+          flow.expires > Date.now(),
+        "This confirmation expired. Use /admin.",
+      );
+      const data =
+        flow.a.op === "replace"
+          ? await checkedFile(api, flow.a.fileId)
+          : undefined;
+      const result = store.run((s) => {
+        const pending = s.chat[key];
+        check(
+          pending?.type === "confirm" &&
+            pending.nonce === id &&
+            pending.expires > Date.now(),
+          "This confirmation has expired. Open /admin again.",
+        );
+        const response = manage(
+          s,
+          key,
+          owner,
+          pending.a,
+          Date.now(),
+          store.db,
+          data,
+        );
+        delete s.chat[key];
+        return response;
+      });
+      return panel("✅ " + result);
+    }
+    const s = store.run((s) => s),
+      users = Object.values(s.users).filter((v) => v.joined);
+    const member = (k) => {
+      const v = users.find((x) => x.id === k);
+      check(v, "Member not found.");
+      return v;
+    };
+    const active = state.products.filter((p) =>
+      ["Published", "Archived"].includes(p.status),
     );
+    if (route === "admin") {
+      const orders = users
+        .flatMap((v) => v.library)
+        .filter((l) => l.paid && !l.refunded);
+      return show(
+        "<b>VaultX · Admin</b>\n<blockquote>" +
+          users.length +
+          " members · " +
+          users.reduce((n, v) => n + v.balance, 0) +
+          " credits\n" +
+          active.filter(publicFile).length +
+          " files · " +
+          orders.length +
+          " paid orders\n" +
+          orders.reduce((n, l) => n + l.paid, 0) +
+          " credits spent</blockquote>" +
+          (s.maintenance ? "Store paused" : ""),
+        [
+          green(
+            "Review files · " + state.products.filter(allowed).length,
+            "queue",
+          ),
+        ],
+        [button("Manage files", "a_files"), green("Add file", "sell")],
+        [button("Members", "a_users"), button("Payments", "a_payments")],
+        [
+          button("Credit rates", "a_rates"),
+          button("Store settings", "a_settings"),
+        ],
+        [button("Announcements", "a_news"), button("Admin history", "a_log")],
+      );
+    }
+    if (route === "a_rates")
+      return panel(
+        "<b>Free credits</b>\nTap a rate to change it. Set Stars to 0 to pause purchases.",
+        ...Object.entries({
+          welcome: "Welcome",
+          daily: "Daily bonus",
+          referral: "Referral",
+        }).map(([k, label]) => [
+          button(label + " · " + s.config[k], "a_rate:" + k),
+        ]),
+        [button("100 credits · " + s.starRate + " ⭐", "a_rate:stars")],
+      );
+    if (route === "a_rate")
+      return ask(
+        id === "stars"
+          ? "How many Stars for 100 credits? (0–1000)"
+          : "How many credits for " + id + "? (0–10000)",
+        { op: id === "stars" ? "stars" : "rate", field: id },
+      );
+    if (route === "a_settings")
+      return panel(
+        "<b>Store settings</b>\nRequired channels: " +
+          escape(
+            [process.env.CHANNEL, ...(s.channels || [])]
+              .filter(Boolean)
+              .join(", ") || "None",
+          ),
+        ...Object.entries({
+          submit: "Selling",
+          checkout: "Buying",
+          daily: "Daily bonus",
+        }).map(([k, label]) => [
+          button(
+            label + " · " + (s.paused.includes(k) ? "Off" : "On"),
+            "a_toggle:" + k,
+          ),
+        ]),
+        [button("Change channel", "a_channel")],
+        [
+          s.maintenance
+            ? green("Reopen store", "a_pause")
+            : red("Pause store", "a_pause"),
+        ],
+      );
+    if (route === "a_toggle")
+      return confirm(
+        (s.paused.includes(id) ? "Enable " : "Disable ") +
+          { submit: "selling", checkout: "buying", daily: "daily bonus" }[id] +
+          "?",
+        { op: "toggle", field: id },
+      );
+    if (route === "a_pause")
+      return confirm(
+        s.maintenance ? "Reopen store?" : "Pause the store for customers?",
+        { op: "pause" },
+      );
+    if (route === "a_channel")
+      return ask(
+        "Send a public @channel where this bot is admin, or off to clear the extra channel. Hosting settings stay unchanged.",
+        { op: "channel" },
+      );
+    if (route === "a_news")
+      return panel(
+        "<b>Announcements</b>\n" +
+          s.broadcasts
+            .slice(0, 5)
+            .map(
+              (b) =>
+                escape(b.text.slice(0, 40)) +
+                " · " +
+                b.status +
+                " · " +
+                b.ok +
+                " sent, " +
+                b.failed +
+                " failed",
+            )
+            .join("\n"),
+        [button("Write message", "a_write")],
+        ...s.broadcasts
+          .filter((b) => b.status === "Sending")
+          .slice(0, 5)
+          .map((b) => [red("Stop " + b.text.slice(0, 32), "a_stop:" + b.id)]),
+      );
+    if (route === "a_stop")
+      return confirm("Stop remaining deliveries?", { op: "stop", id });
+    if (route === "a_write")
+      return ask(
+        "Send the announcement (up to 1,000 characters). You can review it before sending.",
+        { op: "broadcast" },
+      );
+    if (route === "a_files")
+      return panel(
+        "<b>Manage files</b>",
+        ...pageRows(
+          active.reverse(),
+          arg,
+          (p) =>
+            button(
+              p.name.slice(0, 40) +
+                " · " +
+                (publicFile(p) ? p.current + " credits" : "Hidden"),
+              "a_file:" + p.id,
+            ),
+          route,
+        ),
+      );
+    if (route === "a_file") {
+      const p = file(id);
+      return panel(
+        "<b>" +
+          escape(p.name) +
+          "</b>\n" +
+          p.current +
+          " credits · " +
+          p.status +
+          "\nFile ID: " +
+          id +
+          "\nSeller: " +
+          p.seller,
+        [
+          button("Download", "get:" + id),
+          button("Edit price", "a_price:" + id),
+        ],
+        [button("Replace file", "a_replace:" + id)],
+        [
+          publicFile(p)
+            ? red("Hide file", "a_archive:" + id)
+            : green("List again", "a_archive:" + id),
+        ],
+      );
+    }
+    if (route === "a_replace") {
+      const p = file(id);
+      return ask(
+        "Send the new version of " +
+          p.name +
+          " as a document up to 5 MB. Existing buyers will receive this version on their next download.",
+        { op: "replace", id, updated: p.updated },
+      );
+    }
+    if (route === "a_price")
+      return ask("New price in credits? Use 0 for free.", {
+        op: "price",
+        id,
+        updated: file(id).updated,
+      });
+    if (route === "a_archive")
+      return confirm(
+        (publicFile(file(id)) ? "Hide " : "List ") + file(id).name + "?",
+        { op: "archive", id, updated: file(id).updated },
+      );
+    if (route === "a_users")
+      return panel(
+        "<b>Members</b>",
+        [button("Find member", "a_find")],
+        ...pageRows(
+          users.reverse(),
+          arg,
+          (v) => button(v.name + " · " + v.id, "a_user:" + v.id),
+          route,
+        ),
+      );
+    if (route === "a_find")
+      return ask("Send a VaultX ID, Telegram ID or name.", { op: "find" });
+    if (route === "a_user") {
+      const v = member(id);
+      return panel(
+        "<b>" +
+          escape(v.name) +
+          "</b> · " +
+          id +
+          "\n" +
+          v.balance +
+          " credits · " +
+          v.library.filter((l) => !l.refunded).length +
+          " files\nInvited by " +
+          (v.ref || "—") +
+          " · " +
+          (v.role || "Customer"),
+        [
+          button("Orders & refunds", "a_orders:" + id),
+          button("Credit history", "a_history:" + id),
+        ],
+        [button("Correct balance", "a_adjust:" + id)],
+        ...(v === s.users[key]
+          ? []
+          : [
+              [
+                button(
+                  v.frozen ? "Unfreeze credits" : "Freeze credits",
+                  "a_member:" + id + ":frozen",
+                ),
+                button(
+                  v.suspended ? "Allow selling" : "Block selling",
+                  "a_member:" + id + ":suspended",
+                ),
+              ],
+              [
+                button(
+                  v.role ? "Remove role" : "Make reviewer",
+                  "a_role:" + id,
+                ),
+                v.banned
+                  ? green("Unban", "a_member:" + id + ":banned")
+                  : red("Ban", "a_member:" + id + ":banned"),
+              ],
+            ]),
+      );
+    }
+    if (route === "a_role")
+      return confirm(
+        (member(id).role
+          ? "Remove admin access from "
+          : "Allow file approvals by ") +
+          id +
+          "?",
+        { op: "role", id, value: member(id).role ? "" : "Product Reviewer" },
+      );
+    if (route === "a_member")
+      return confirm(
+        id +
+          " · Set " +
+          price +
+          " to " +
+          (!member(id)[price] ? "yes" : "no") +
+          "?",
+        { op: "member", id, field: price },
+      );
+    if (route === "a_adjust")
+      return ask(
+        "Send a signed amount and the reason, e.g. -5 Duplicate payment.",
+        { op: "adjust", id },
+      );
+    if (route === "a_orders") {
+      const list = member(id).library.filter((l) => !l.refunded && l.paid);
+      return panel(
+        id +
+          " · " +
+          (list.length
+            ? "Select an order to review a refund."
+            : "No paid orders."),
+        ...pageRows(
+          list,
+          price,
+          (l) =>
+            button(
+              l.receipt + " · " + l.paid + " credits",
+              "a_refund:" + id + ":" + l.receipt,
+            ),
+          route + ":" + id,
+        ),
+      );
+    }
+    if (route === "a_refund") {
+      const l = member(id).library.find((x) => x.receipt === price);
+      check(l);
+      return confirm(
+        "Refund " +
+          l.paid +
+          " credits to " +
+          id +
+          " and remove access to " +
+          file(l.id).name +
+          "?",
+        { op: "refund", id, receipt: price },
+      );
+    }
+    if (["a_history", "a_log", "a_payments"].includes(route)) {
+      const history = route === "a_history",
+        prefix = history ? route + ":" + id : route;
+      const data = history
+        ? member(id).history
+        : route === "a_log"
+          ? s.audit
+          : [
+              ...s.paymentExceptions,
+              ...Object.values(s.payments)
+                .filter((p) => p.paid)
+                .reverse(),
+            ];
+      const n = Math.max(0, Math.floor(Number(history ? price : id) || 0));
+      return panel(
+        "<b>" +
+          (history
+            ? id + " · Credits"
+            : route === "a_log"
+              ? "Admin history"
+              : "Stars payments") +
+          "</b>\n" +
+          (data
+            .slice(n * 6, n * 6 + 6)
+            .map((x) =>
+              escape(
+                new Date(x.t || x.paid).toISOString().slice(0, 10) +
+                  " · " +
+                  (history
+                    ? x.id + " · " + x.reason.slice(0, 70) + " · " + x.amount
+                    : route === "a_log"
+                      ? x.actor + " · " + JSON.stringify(x.details).slice(0, 98)
+                      : x.user +
+                        " · " +
+                        (x.reason ||
+                          x.stars +
+                            " ⭐ · " +
+                            x.receipt +
+                            (x.refunded ? " · refunded" : ""))),
+              ),
+            )
+            .join("\n\n") || "No records."),
+        ...(n ? [[button("Previous", prefix + ":" + (n - 1))]] : []),
+        ...(data.length > (n + 1) * 6
+          ? [[button("Next", prefix + ":" + (n + 1))]]
+          : []),
+      );
+    }
+    if (!route && flow?.type === "input") {
+      const a = flow.a,
+        value = m.text?.trim();
+      if (a.op === "replace") {
+        check(
+          m.document?.file_name?.length <= 90 &&
+            m.document.file_size <= 5000000,
+          "Send a document up to 5 MB.",
+        );
+        return confirm(
+          "Replace " + file(a.id).name + " with " + m.document.file_name + "?",
+          { ...a, file: m.document.file_name, fileId: m.document.file_id },
+        );
+      }
+      check(value, "Please send text.");
+      if (a.op === "find") {
+        const results = users.filter(
+          (v) =>
+            s.users[value]?.id === v.id ||
+            v.id === value.toUpperCase() ||
+            v.name.toLowerCase().includes(value.toLowerCase()),
+        );
+        save(null);
+        return panel(
+          results.length ? "Matching members" : "No matches.",
+          ...results
+            .slice(0, 12)
+            .map((v) => [button(v.name + " · " + v.id, "a_user:" + v.id)]),
+          [button("Search again", "a_find")],
+        );
+      }
+      if (a.op === "channel") {
+        if (value !== "off") {
+          check(
+            /^@[A-Za-z0-9_]{5,32}$/.test(value),
+            "Send a public @channel or off.",
+          );
+          const bot = await api("getChatMember", {
+            chat_id: value,
+            user_id: me.id,
+          }).catch(() => null);
+          check(
+            bot?.status === "administrator",
+            "Make the bot an admin of that channel first.",
+          );
+        }
+        return confirm("Required channel: " + value, {
+          ...a,
+          value: value === "off" ? "" : value,
+        });
+      }
+      if (a.op === "broadcast") {
+        check(value.length <= 1000);
+        return confirm(
+          "Send to " +
+            users.filter((v) => !v.banned).length +
+            " members?\n\n" +
+            value,
+          { ...a, value },
+        );
+      }
+      if (a.op === "adjust") {
+        const match = value.match(/^([+-]?\d{1,7})\s+(.{1,150})$/);
+        check(match, "Include the amount and a reason.");
+        return confirm(a.id + " · " + value, {
+          ...a,
+          amount: +match[1],
+          reason: match[2],
+        });
+      }
+      check(/^\d{1,7}$/.test(value), "Send a whole number.");
+      return confirm(
+        (a.op === "price"
+          ? file(a.id).name
+          : a.op === "stars"
+            ? "Stars per 100 credits"
+            : a.field) +
+          " → " +
+          value,
+        { ...a, value: +value },
+      );
+    }
+  }
+
+  if (route === "withdraw") {
+    run({ op: "withdraw", id });
+    return show("File withdrawn. You can send it again from Sell Your File.");
   }
   if (route === "mine" || route === "review") {
     const p = file(id),
       review = route === "review";
     check(review ? state.admin?.perms.includes("review") : p.seller === u.id);
     const rows = [[button("Download file", "get:" + id)]];
-    if (!review) rows.push([app("Manage my files", "seller")]);
+    if (!review && allowed(p))
+      rows.push([red("Withdraw file", "withdraw:" + id)]);
+
     if (review && allowed(p) && p.seller !== u.id) {
       const tag = id + ":" + p.ask + ":" + p.updated;
       rows.push([
-        green("Approve · Pay " + p.ask + " VC", "approve:" + tag),
+        green("Approve · Pay " + p.ask + " credits", "approve:" + tag),
         red("Reject", "reject:" + tag),
       ]);
     }
@@ -536,9 +1038,9 @@ export async function native({
           escape(p.name) +
           "</b> for " +
           p.price +
-          " VC and pay the seller " +
+          " credits and pay the seller " +
           p.ask +
-          " VC once?",
+          " credits once?",
         [
           [
             green(
@@ -566,7 +1068,7 @@ export async function native({
       confirm: true,
     });
     notifyFile(store, api, owner, u.id, "moderate", id).catch(() => {});
-    return show("✅ File listed. Paid " + p.ask + " VC.", [
+    return show("✅ File listed. Paid " + p.ask + " credits.", [
       button("Review next file", "queue"),
     ]);
   }
@@ -575,21 +1077,29 @@ export async function native({
     run({
       op: "moderate",
       id: flow.id,
+      updated: flow.updated,
       status: "Rejected",
       reason: m.text,
       confirm: true,
     });
     save(null);
     notifyFile(store, api, owner, u.id, "moderate", flow.id).catch(() => {});
-    return show("File rejected. No coins paid.", [
+    return show("File rejected. No credits paid.", [
       button("Review next file", "queue"),
     ]);
   }
   if (route === "sell") {
+    check(
+      !u.suspended && store.run((s) => !s.paused.includes("submit")),
+      "Selling is paused.",
+    );
     save({ type: "sell", step: "file", nonce: randomUUID().slice(0, 8) });
     return send(
-      "<b>Sell Your File</b>\nSend a file as a document (up to 5 MB).\nSupported: txt, md, csv, json, png, jpg, webp, css, py, html, js.\n\nAn admin checks your file first. You get paid only if it is approved.",
-      [[app("Upload in Mini App", "sell")], cancel],
+      "<b>Sell Your File</b>\nSend a file as a document (up to 5 MB).\nSupported: txt, md, csv, json, png, jpg, webp, css, py, html, js.\n\n" +
+        (key === owner
+          ? "Confirm to publish directly."
+          : "An admin checks your file first. You get paid only if it is approved."),
+      [cancel],
     );
   }
   if (flow?.type === "sell") {
@@ -602,7 +1112,7 @@ export async function native({
       flow.category = categories[id];
       flow.step = "price";
       return prompt(
-        "How many coins should a buyer pay? Send a number. Use 0 for free.",
+        "How many credits should a buyer pay? Send a number. Use 0 for free.",
       );
     }
     if (route === "submitFile") {
@@ -611,17 +1121,7 @@ export async function native({
         !u.suspended,
         "Selling is paused for this account. Contact support.",
       );
-      const info = await api("getFile", { file_id: flow.fileId });
-      const res = await fetch(
-        "https://api.telegram.org/file/bot" +
-          process.env.BOT_TOKEN +
-          "/" +
-          info.file_path,
-        { signal: AbortSignal.timeout(20000) },
-      );
-      check(res.ok, "Upload failed. Please try again.");
-      const data = Buffer.from(await res.arrayBuffer()).toString("base64");
-      await scanUpload(data, process.env.DATA_DIR || ".");
+      const data = await checkedFile(api, flow.fileId);
       const result = run({
         op: "submit",
         file: flow.file,
@@ -637,6 +1137,8 @@ export async function native({
         rights: true,
       });
       save(null);
+      if (key === owner)
+        return show("File published.", [button("Admin Panel", "admin")]);
       notifyFile(
         store,
         api,
@@ -648,9 +1150,9 @@ export async function native({
       return show(
         "✅ Sent for review. You will get " +
           flow.ask +
-          " VC if approved.\nFile ID: " +
+          " credits if approved.\nFile ID: " +
           escape(result.split(" · ")[1]),
-        [button("My Selling History", "seller")],
+        [button("My Sales", "seller")],
       );
     }
     if (!route) {
@@ -698,12 +1200,14 @@ export async function native({
         );
         if (flow.step === "price") {
           flow.price = +value;
-          flow.step = "ask";
-          return prompt(
-            "How many coins do you want for this file? This is a one-time payment after approval.",
-          );
+          if (key !== owner) {
+            flow.step = "ask";
+            return prompt(
+              "How many credits do you want for this file? This is a one-time payment after approval.",
+            );
+          }
         }
-        flow.ask = +value;
+        flow.ask = key === owner ? 0 : +value;
         flow.step = "confirm";
         save(flow);
         return send(
@@ -717,11 +1221,17 @@ export async function native({
             escape(flow.category) +
             "\nBuyer pays: " +
             flow.price +
-            " VC\nYour reward: " +
-            flow.ask +
-            " VC</blockquote>By sending this file you confirm you can sell it for personal use without resale rights.",
+            (key === owner ? "" : " credits\nYour reward: " + flow.ask) +
+            " credits</blockquote>By sending this file you confirm you can sell it for personal use without resale rights.",
           [
-            [green("I have permission · Submit", "submitFile:" + flow.nonce)],
+            [
+              green(
+                key === owner
+                  ? "Confirm & publish"
+                  : "I have permission · Submit",
+                "submitFile:" + flow.nonce,
+              ),
+            ],
             cancel,
           ],
         );

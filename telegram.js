@@ -1,23 +1,15 @@
-import { native, commands, notifyFile } from "./native.js";
-export function fileNotice(store, owner, user, op, id) {
-  return notifyFile(store, api, owner, user, op, id).catch(() =>
-    console.error("File notification failed"),
-  );
-}
+import { native, commands } from "./native.js";
 import {
   account,
   precheckout,
   settleStars,
   action,
   snapshot,
-  permissions,
-  check,
   Invalid,
-  day,
 } from "./core.js";
-import { randomUUID } from "node:crypto";
+
 import { readFileSync } from "node:fs";
-const { APP_URL, CHANNEL, CHANNEL_LINK, BOT_TOKEN } = process.env;
+const { CHANNEL, CHANNEL_LINK, BOT_TOKEN } = process.env;
 async function api(method, body) {
   const form = body instanceof FormData;
   const res = await fetch(
@@ -33,13 +25,6 @@ async function api(method, body) {
   if (!r.ok) throw new Error(method);
   return r.result;
 }
-export async function invoiceLink(quote) {
-  try {
-    return await api("createInvoiceLink", quote);
-  } catch {
-    throw new Invalid("Could not open Telegram Stars. Retry in My Wallet.");
-  }
-}
 export async function member(user_id, channel = CHANNEL) {
   if (!channel) return true;
   const m = await api("getChatMember", { chat_id: channel, user_id });
@@ -47,14 +32,12 @@ export async function member(user_id, channel = CHANNEL) {
     ["creator", "member", "administrator"].includes(m.status) || m.is_member
   );
 }
-const sections =
-  "market sell farm wallet daily box missions spin refer redeem library wish seller profile leaders teams premium gift clone more support settings".split(
-    " ",
-  );
+const sections = "market sell wallet daily refer library seller support".split(
+  " ",
+);
 const labels = {
-  en: "Marketplace|Sell Files|My Farm|My Wallet|Daily Rewards|Mystery Box|Mission Centre|Lucky Spin|Refer & Earn|Redeem Code|My Library|Wishlist|Seller Hub|My Profile|Leaderboard|Team Centre|Premium|Gift Centre|Clone Bot|More Features|Support|Settings",
-  te: "మార్కెట్|ఫైళ్లు అమ్మండి|నా తోట|నా వాలెట్|రోజువారీ బహుమతులు|మిస్టరీ బాక్స్|మిషన్లు|లక్కీ స్పిన్|ఆహ్వానించండి|కోడ్|నా లైబ్రరీ|కోరికలు|విక్రేత కేంద్రం|నా ప్రొఫైల్|ర్యాంకులు|జట్లు|ప్రీమియం|బహుమతులు|క్లోన్ బాట్|మరిన్ని|సహాయం|సెట్టింగులు",
-  hi: "बाज़ार|फ़ाइल बेचें|मेरा खेत|वॉलेट|दैनिक इनाम|मिस्ट्री बॉक्स|मिशन|लकी स्पिन|आमंत्रण|कोड|लाइब्रेरी|पसंद|विक्रेता केंद्र|प्रोफ़ाइल|रैंकिंग|टीम|प्रीमियम|उपहार|क्लोन बॉट|और विकल्प|सहायता|सेटिंग्स",
+  te: "ఫైళ్లు కొనండి|ఫైళ్లు అమ్మండి|నా క్రెడిట్లు|రోజువారీ బోనస్|ఆహ్వానించండి|నా ఫైళ్లు|నా అమ్మకాలు|సహాయం",
+  hi: "फ़ाइल खरीदें|फ़ाइल बेचें|मेरे क्रेडिट|दैनिक बोनस|आमंत्रण|मेरी फ़ाइलें|मेरी बिक्री|सहायता",
 };
 const cb = (text, callback_data) => ({
   text,
@@ -64,10 +47,6 @@ const cb = (text, callback_data) => ({
     : text === "Back"
       ? "danger"
       : "primary",
-});
-const web = (text, path) => ({
-  text,
-  web_app: { url: APP_URL.replace(/\/$/, "") + path },
 });
 const esc = (x) =>
   String(x)
@@ -80,17 +59,17 @@ export async function startBot(store, owner, branding, settings) {
     recent = new Map();
   if (branding && me.username.toLowerCase() !== branding.bot)
     throw Error("Clone identity does not match the approved bot");
-  api("setChatMenuButton", {
-    menu_button: {
-      type: "web_app",
-      text: "Open App",
-      web_app: { url: APP_URL.replace(/\/$/, "") + "/" },
-    },
-  }).catch(() => console.error("Could not set Mini App menu button"));
+  await api("setChatMenuButton", { menu_button: { type: "commands" } }).catch(
+    () => console.error("Menu reset failed"),
+  );
   api("setMyCommands", { commands }).catch(() =>
     console.error("Could not set bot commands"),
   );
-  const brand = esc(branding?.name || "VaultX");
+  api("setMyCommands", {
+    scope: { type: "chat", chat_id: owner },
+    commands: [{ command: "admin", description: "Admin Panel" }, ...commands],
+  }).catch(() => console.error("Could not set owner commands"));
+  const brand = "VaultX";
   async function handle(update) {
     if (update.pre_checkout_query) {
       const q = update.pre_checkout_query;
@@ -103,7 +82,7 @@ export async function startBot(store, owner, branding, settings) {
         ...(!ok
           ? {
               error_message:
-                "Invoice unavailable. Open a new invoice in My Wallet.",
+                "Invoice unavailable. Open a new invoice in My Credits.",
             }
           : {}),
       });
@@ -146,32 +125,18 @@ export async function startBot(store, owner, branding, settings) {
     const [cmd, ref] = (q ? undefined : m.text)?.split(" ") || [];
     const [op, arg] = q?.data.split(":") || [];
     const u = store.run((s) => {
-      let v = account(s, key, m.from.first_name, cmd === "/start" ? ref : null);
+      let v = account(
+        s,
+        key,
+        (q?.from || m.from).first_name,
+        cmd === "/start" ? ref : null,
+      );
       v.owner = key === owner;
       return v;
     });
-    if (!q && key === owner && m.caption === "/media") {
-      const type = ["photo", "video", "document"].find((k) => m[k]);
-      if (!type)
-        return send("Use /media as a photo, video or document caption.");
-      const ref = type + "-" + randomUUID().slice(0, 8);
-      store.run((s) => {
-        (s.media ??= {})[ref] = {
-          type,
-          file: (type === "photo" ? m.photo.at(-1) : m[type]).file_id,
-        };
-        s.audit.unshift({
-          actor: u.id,
-          t: Date.now(),
-          details: { op: "media", ref },
-        });
-      });
-      return send("Saved · " + ref + " · Choose in /admin → Broadcast.");
-    }
     if (cmd === "/paysupport")
       return send(
         "⭐ VaultX payment support\nContact @DEVILHASHJ with your receipt ID, Stars amount and date. Never share passwords or verification codes.",
-        [[web("Open support", "/?page=support")]],
       );
     if (cmd === "/id") return send("Telegram ID · <code>" + key + "</code>");
     if (u.banned) return send("Contact @DEVILHASHJ");
@@ -191,7 +156,7 @@ export async function startBot(store, owner, branding, settings) {
           brand +
           "</b> · " +
           esc(branding?.welcome || "") +
-          " Discover • Earn • Grow • Trade\n\nWelcome, " +
+          " Digital File Store\n\nWelcome, " +
           esc(u.name) +
           "!\nChoose a language · భాష · भाषा",
         [
@@ -223,9 +188,9 @@ export async function startBot(store, owner, branding, settings) {
       }
     if (op === "lang") {
       const text = {
-        en: "Share only authorized products. VC have no cash value or withdrawals. We store Telegram ID, profile, files and activity for service and fraud prevention.",
-        te: "అనుమతి ఉన్న ఫైళ్లను మాత్రమే పంచుకోండి. VCకి నగదు విలువ లేదు. సేవలు, మోసాల నివారణ కోసం మీ టెలిగ్రామ్ ఐడీ, ప్రొఫైల్, ఫైళ్లు, కార్యకలాపాలు భద్రపరుస్తాము.",
-        hi: "सिर्फ़ अधिकृत फ़ाइलें साझा करें। VC को नकद में नहीं बदला जा सकता। सेवा और धोखाधड़ी की रोकथाम के लिए हम आपकी टेलीग्राम आईडी, प्रोफ़ाइल, फ़ाइलें और गतिविधि सहेजते हैं।",
+        en: "Share only authorized products. Credits cannot be exchanged for money. We store Telegram ID, profile, files and activity for service and fraud prevention.",
+        te: "అనుమతి ఉన్న ఫైళ్లను మాత్రమే పంచుకోండి. Creditsకి నగదు విలువ లేదు. సేవలు, మోసాల నివారణ కోసం మీ టెలిగ్రామ్ ఐడీ, ప్రొఫైల్, ఫైళ్లు, కార్యకలాపాలు భద్రపరుస్తాము.",
+        hi: "सिर्फ़ अधिकृत फ़ाइलें साझा करें। Credits को नकद में नहीं बदला जा सकता। सेवा और धोखाधड़ी की रोकथाम के लिए हम आपकी टेलीग्राम आईडी, प्रोफ़ाइल, फ़ाइलें और गतिविधि सहेजते हैं।",
       };
       return send("<b>VaultX · Terms</b>\n" + text[arg] + "\n@DEVILHASHJ", [
         [
@@ -249,39 +214,11 @@ export async function startBot(store, owner, branding, settings) {
               rev: u.rev,
               accept: true,
               lang: arg,
-            }) +
-            "\nStart by checking in, then plant a seed or visit the market.";
-        if (["daily", "spin", "box", "harvest"].includes(op))
+            }) + "\nChoose Buy Files to browse the store.";
+        if (op === "daily")
           note = action(s, db, key, owner, { op, rev: +arg, id: "all" });
         return snapshot(s, key, owner);
       });
-      if (cmd === "/start" && ref?.startsWith("gift_")) {
-        const gift = state.gifts.find(
-          (g) =>
-            g.id === ref.slice(5) && g.to === u.id && !g.claimed && !g.returned,
-        );
-        return send(
-          gift
-            ? "Gift from " + gift.from + " · " + esc(gift.message)
-            : "Gift unavailable or not yet delivered.",
-          [[web("Gift Centre", "/?page=gift")]],
-        );
-      }
-      if (cmd === "/start" && ref?.startsWith("user_")) {
-        const v = state.profiles.find((v) => v.id === ref.slice(5));
-        return send(
-          v
-            ? esc(v.name) + " · " + v.tier + " · " + v.xp + " XP"
-            : "Private profile",
-          [
-            [
-              v
-                ? web("View profile", "/?page=member~" + v.id)
-                : web("VaultX", "/"),
-            ],
-          ],
-        );
-      }
       return await native({
         store,
         key,
@@ -321,7 +258,7 @@ export async function startBot(store, owner, branding, settings) {
         return send(esc(e.message), [[cb("Home", "home")]]);
       console.error("Bot action failed", update.update_id);
       return send(
-        "Could not finish this step. Check My Files or My Selling History before trying again.",
+        "Could not finish this step. Check My Files or My Sales before trying again.",
         [[cb("Main Menu", "home")]],
       );
     }
