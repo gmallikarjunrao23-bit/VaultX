@@ -9,3 +9,5 @@ public/*
 
 !tests/
 !tests/*.js
+
+!artwork.png

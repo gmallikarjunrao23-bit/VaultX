@@ -99,15 +99,13 @@ const status = (p) =>
     Archived: "No longer listed",
   })[p.status] || p.status;
 const details = (p) =>
-  "<b>" +
-  escape(p.name) +
-  "</b>\n" +
+  "<b>📄  " + escape(p.name) + "</b>\n" + escape(p.category) + "\n\n" +
   escape(p.description.slice(0, 1800)) +
   "\n\n<blockquote><b>File</b>   ·   " +
   escape(p.file) +
-  "\nPrice: " +
+  "\nStore price   ·   " +
   p.price +
-  " credits\nRequested reward: " +
+  " credits\nSeller reward   ·   " +
   p.ask +
   " credits\nFile ID   ·   <code>" +
   p.id +
@@ -128,6 +126,12 @@ const movieInstructions = [
 ];
 const publicFile = (p) => p.status === "Published";
 const allowed = (p) => ["Pending", "Under Review"].includes(p.status);
+function browse(list,index,detail,listing,label) {
+  const row = [button(label,listing+":"+Math.floor(index/6))];
+  if(index > 0) row.unshift(button("‹ Prev",detail+":"+list[index-1].id));
+  if(index+1 < list.length) row.push(button("Next ›",detail+":"+list[index+1].id));
+  return row;
+}
 function pageRows(items, n, build, route) {
   const page = Math.max(
     0,
@@ -245,7 +249,10 @@ export async function native({
       route === "queue" ||
       route?.startsWith("a_") ||
       !!current);
-  const card = cardRoutes.has(route) ? route : undefined;
+  const card = cardRoutes.has(route) ? route :
+    ({movieList:"movies", item:"market", ledger:"wallet", mine:"seller",
+      a_movies:"movies", a_files:"market", a_payments:"stars", a_rates:"wallet",
+      a_settings:"admin", a_users:"admin", a_log:"admin", review:"queue"})[route];
   if (card && !usingPanel) {
     const post = send;
     send = (text, rows, photo) => post(text, rows, photo, card);
@@ -333,74 +340,39 @@ export async function native({
       reply_markup: {keyboard, resize_keyboard:true, is_persistent:true}
     });
   }
-  if (route === "movies" || route === "myMovies") {
+  if (["movies","myMovies","movieList","movie"].includes(route)) {
     const mine = route === "myMovies";
-    const list = state.movies.filter((x) => (mine ? owned(x.id) : !x.hidden));
-    return show(
-      (mine
-        ? "<b>My Movies</b>  ·  "+list.length+" saved"
-        : "<b>Movies</b>  ·  " + state.moviePrice + " credits each\n<blockquote>" + list.length + " available   ·   " + u.balance + " credits left</blockquote>") +
-        "\n" +
-        (list.length
-          ? mine
-            ? "Tap a title to watch again for free."
-            : "Tap a title to see the poster and details."
-          : mine
-            ? "Your purchased movies will appear here."
-            : "No movies available yet."),
-      ...pageRows(
-        list,
-        arg,
-        (x) =>
-          button(
-            x.name + (owned(x.id) ? " · Watch" : ""),
-            (owned(x.id) ? "movieGet:" : "movie:") + x.id,
-          ),
-        route,
-      ),
-      [
-        button(
-          mine ? "Browse movies" : "My Movies",
-          mine ? "movies" : "myMovies",
-        ),
-      ],
-    );
-  }
-  if (route === "movie") {
-    const movie = state.movies.find((x) => x.id === id && !x.hidden);
-    check(movie, "Movie unavailable.");
-    const amount = state.moviePrice,
-      short = amount - u.balance;
+    const list = state.movies.filter(x => mine ? owned(x.id) : !x.hidden).reverse();
+    const index = route === "movie" ? list.findIndex(x => x.id === id) : 0;
+    check(index >= 0, "Movie unavailable. Open Movies to refresh.");
+    if (mine || route === "movieList" || !list.length || (route === "movies" && arg !== undefined)) {
+      return show(
+        (mine ? "<b>My Movies</b>  ·  "+list.length+" saved"
+          : "<b>All titles</b>  ·  " + state.moviePrice + " credits each") +
+        "\n\n" + (list.length ? (mine ? "Choose a movie to watch again for free." : "Choose a title to see its poster and story.")
+          : mine ? "Movies you buy will appear here." : "No movies available yet."),
+        ...pageRows(list,arg,x=>button(x.name+(owned(x.id) ? " · Watch" : ""),
+          (mine ? "movieGet:" : "movie:")+x.id),mine ? "myMovies" : "movieList"),
+        [button(mine ? "Browse movies" : "My Movies",mine ? "movies" : "myMovies")],
+      );
+    }
+    const movie = list[index], code = movie.id;
+    const amount = state.moviePrice, short = amount - u.balance;
+    const unlocked = owned(code);
     return send(
-      movieCard(movie) +
-        "\n\n<blockquote><b>Price</b>   ·   " +
-        amount +
-        " credits\n<b>Balance</b>   ·   " +
-        u.balance +
-        " credits</blockquote>\n" +
-        (owned(id)
-          ? "Already purchased."
-          : short > 0
-            ? "You need " + short + " more credits."
-            : "Pay once. Watch again from My Movies."),
+      "<b>🎬  " + (index+1) + " / " + list.length + "</b>    " + movieCard(movie) +
+      "\n\n<blockquote>" + (unlocked ? "✓ <b>Saved in My Movies</b>\nWatch again for free."
+        : "<b>" + amount + " credits</b>   ·   You have " + u.balance +
+          "\n" + (short > 0 ? "You need " + short + " more credits." :
+            "After purchase  ·  " + (-short) + " credits left")) + "</blockquote>",
       [
-        owned(id)
-          ? [green("Watch", "movieGet:" + id)]
-          : short > 0
-            ? [
-                button("My Credits", "wallet"),
-                button("Daily bonus", "daily:" + u.rev),
-              ]
-            : [
-                green(
-                  "Confirm · " + amount + " credits",
-                  "movieBuy:" + id + ":" + amount + ":" + u.rev,
-                ),
-              ],
-        [button("Back to movies", "movies")],
-        home,
-      ],
-      movie.poster,
+        unlocked ? [green("▶ Watch now","movieGet:"+code)] :
+          short > 0 ? [state.starRate ? green("⭐ Buy credits","stars") : button("My Credits","wallet"),
+            button("Daily bonus","daily:"+u.rev)] :
+          [green("Confirm · " + amount + " credits","movieBuy:"+code+":"+amount+":"+u.rev)],
+        browse(list,index,"movie","movieList","All titles"),
+        [button("My Movies","myMovies"),...home],
+      ], movie.poster,
     );
   }
   if (
@@ -458,22 +430,17 @@ export async function native({
         u.balance +
         " credits</b>   ·   <code>" +
         u.id +
-        "</code></blockquote>\n<b>Activity</b>  ·  Page " + (page+1) + "\n\n" +
+        "</code></blockquote>\n<b>Activity</b>  ·  " + (page+1) + " / " + Math.max(1,Math.ceil(u.history.length/6)) + "\n\n" +
+        (!u.history.length ? "No transactions yet." : "") +
         u.history
           .slice(page * 6, page * 6 + 6)
           .map(
             (x) =>
-              new Date(x.t).toISOString().slice(0, 10) +
-              " · " +
-              "<b>" + escape(x.reason.slice(0, 54)) + "</b>" +
-              " · " +
-              (x.amount > 0 ? "+" : "") +
-              x.amount +
-              "\nReceipt  ·  <code>" +
-              x.id +
-              "</code>",
+              "<b>"+(x.amount > 0 ? "+" : "") + x.amount + "</b>  ·  " +
+              escape(x.reason.slice(0, 50)) + "\n" +
+              new Date(x.t).toISOString().slice(0,10) + "   ·   <code>" + x.id + "</code>",
           )
-          .join("\n"),
+          .join("\n\n"),
       ...(state.starRate ? [[green("Buy Credits · ⭐", "stars")]] : []),
       ...(page ? [[button("Newer", "ledger:" + (page - 1))]] : []),
       ...(u.history.length > (page + 1) * 6
@@ -574,9 +541,10 @@ export async function native({
       queue: "Files to review",
     }[route];
     return show(
-      "<b>" + title + "</b>  ·  " + list.length +
+      `<b>${title}</b>  ·  ${list.length}` +
+        (list.length > 6 ? "    /    Page "+(Math.max(0,Math.min(Math.ceil(list.length/6)-1,Number(arg)||0))+1)+" of "+Math.ceil(list.length/6) : "") +
         (list.length ? "\n\n" + ({
-          market: "Select a file to see its price and license.",
+          market: "<blockquote>✦ <b>"+u.balance+" credits available</b></blockquote>Choose a file to see what’s inside.",
           library: "Tap a file to download it again for free.",
           queue: "Check the file before approving payment.",
           seller: "Select a file to check its review."
@@ -641,23 +609,21 @@ export async function native({
                 ),
               ],
             ];
+    const files = state.products.filter(publicFile).reverse();
+    const index = files.findIndex(x=>x.id===id);
+    const meta = [p.category, p.version && "v"+p.version,
+      p.file?.includes(".") && p.file.split(".").at(-1).toUpperCase(),
+      p.bytes && (p.bytes >= 1048576 ? (p.bytes/1048576).toFixed(1)+" MB" :
+        Math.ceil(p.bytes/1024)+" KB")].filter(Boolean);
+    const cost = owned(id) ? "✓ In My Files" : p.current ? p.current+" credits" : "Free";
     return show(
-      "<b>" +
-        escape(p.name) +
-        "</b>\n" +
-        escape(p.description) +
-        "\n\n<blockquote><b>Price</b>   ·   " +
-        p.current +
-        " credits\n<b>Balance</b>   ·   " +
-        u.balance +
-        " credits</blockquote>\n<b>License</b>   ·   " +
-        escape(p.license) +
-        "\n" +
-        (u.balance < p.current && !owned(id)
-          ? "You need " + (p.current - u.balance) + " more credits."
-          : ""),
+      "<b>📁  " + escape(p.name) + "</b>\n" + escape(meta.join("  ·  ")) +
+      "\n\n" + escape(p.description) +
+      "\n\n<blockquote><b>" + cost + "</b>   ·   Balance " + u.balance +
+      (u.balance < p.current && !owned(id) ? "\nYou need "+(p.current-u.balance)+" more credits." : "") +
+      "</blockquote>\n<b>License</b>  ·  " + escape(p.license),
       ...rows,
-      [button("Back to files", "market")],
+      browse(files,index,"item","market","All files"),
     );
   }
   if (route === "pay" || route === "get") {
@@ -765,10 +731,10 @@ export async function native({
         .filter((l) => l.paid && !l.refunded);
       return show(
         "<b>" + (s.maintenance ? "🔴 Store paused" : "🟢 Store open") + "</b>\n\n" +
-        "<blockquote>" + users.length + " members   ·   " +
-          users.reduce((n,v)=>n+v.balance,0) + " credits\n" +
+        "<blockquote><b>Community</b>\n" + users.length + " members   ·   " +
+          users.reduce((n,v)=>n+v.balance,0) + " credits\n\n<b>Store</b>\n" +
           active.filter(publicFile).length + " files   ·   " +
-          s.movies.filter(x=>!x.hidden).length + " movies\n" +
+          s.movies.filter(x=>!x.hidden).length + " movies\n\n<b>Sales</b>\n" +
           orders.length + " paid orders   ·   " +
           orders.reduce((n,l)=>n+l.paid,0) + " credits spent</blockquote>\n" +
         "<b>Review queue</b>  ·  " + state.products.filter(allowed).length + " waiting",

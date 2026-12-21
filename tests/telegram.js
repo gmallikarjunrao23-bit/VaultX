@@ -28,7 +28,14 @@ globalThis.fetch = async (url, options) => {
     options.body instanceof FormData
       ? Object.fromEntries(options.body)
       : JSON.parse(options.body);
-  if (method === "sendPhoto" || method === "sendAnimation") {
+  if (method === "editMessageMedia") {
+    const media = typeof body.media === "string" ? JSON.parse(body.media) : body.media;
+    assert.ok(body.message_id);
+    assert.equal(media.parse_mode,"HTML");
+    body[media.type] = media.media === "attach://art" ? body.art : media.media;
+    body.caption = media.caption;
+  }
+  if (["sendPhoto","sendAnimation","editMessageCaption","editMessageMedia"].includes(method)) {
     if (typeof body.reply_markup === "string")
       body.reply_markup = JSON.parse(body.reply_markup);
     assert.ok(body.caption.length <= 1024);
@@ -82,7 +89,7 @@ async function chat(id, text, data, messageId = n) {
   return calls
     .slice(begin)
     .findLast((c) =>
-      ["editMessageText", "sendAnimation", "sendPhoto", "sendMessage", "sendInvoice"].includes(
+      ["editMessageText","editMessageCaption","editMessageMedia", "sendAnimation", "sendPhoto", "sendMessage", "sendInvoice"].includes(
         c.method,
       ),
     )?.body;
@@ -199,12 +206,19 @@ try {
   await chat(viewer, "/start");
   await chat(viewer, null, "accept:en");
   const movies = await chat(viewer, "🎬 Movies");
-  assert.match(movies.text, /50 credits each/);
-  const view = await chat(
-    viewer,
-    null,
-    movies.reply_markup.inline_keyboard[0][0].callback_data,
-  );
+  assert.equal(movies.photo,"posterA");
+  assert.match(movies.caption,/45 more credits/);
+  const all = movies.reply_markup.inline_keyboard.flat().find(b=>b.text==="All titles");
+  const list = await chat(viewer,{photo:[{file_id:"posterA"}]},all.callback_data,201);
+  assert.match(list.text,/50 credits each/);
+  if (process.env.CHECK_CARDS) {
+    assert.equal(list.animation.name,"movies.mp4");
+    assert.equal(+list.message_id,201);
+  }
+  const view = await chat(viewer,{animation:{file_id:"titles"}},
+    list.reply_markup.inline_keyboard[0][0].callback_data,201);
+  assert.equal(view.message_id,201);
+  assert.equal(calls.find(c=>c.body===view).method,"editMessageMedia");
   assert.equal(view.photo, "posterA");
   assert.match(view.caption, /A &amp; B/);
   assert.match(view.caption, /45 more credits/);

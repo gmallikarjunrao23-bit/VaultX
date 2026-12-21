@@ -1,7 +1,7 @@
 FROM node:24-bookworm-slim AS design
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends librsvg2-bin ffmpeg fonts-lato fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
-COPY banners.js package.json ./
+COPY artwork.png banners.js package.json ./
 RUN node banners.js
 COPY *.js ./
 COPY catalog catalog

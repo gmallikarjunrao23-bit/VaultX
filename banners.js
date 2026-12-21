@@ -149,7 +149,29 @@ function model(icon,t,a,b) {
   }
   return move(0,8*sin(t),rotate(roll,g));
 }
-function render([title,sub,accent,violet,icon],t){
+// Six-sided crystals on inclined orbital paths. Project each face separately
+// and paint far-to-near so the highlights move with the rotating edges.
+function jewels(t,a,b,front){
+  return series(7,i=>{
+    const angle=t+tau*i/7, z=sin(angle), tilt=.41*cos(angle);
+    if ((z>=0)!==front) return "";
+    const ring=Array.from({length:6},(_,k)=>{
+      const u=angle*3+k*tau/6;
+      return [11*cos(u),11*sin(u)*sin(tilt),11*sin(u)*cos(tilt)];
+    });
+    const faces=ring.flatMap((p,j)=>[-1,1].map(side=>{
+      const q=ring[(j+1)%6], h=side*17;
+      const d="M"+f(p[0])+" "+f(p[1])+"L"+f(q[0])+" "+f(q[1])+"L0 "+f(h*cos(tilt))+"Z";
+      return {depth:p[2]+q[2]-h*sin(tilt),
+        face:path(d,side===1?(j%2?b:glass):(j%3?a:crystal),a,.45)};
+    })).sort((l,r)=>l.depth-r.depth);
+    return move(234*cos(angle),157*z-74*cos(angle),
+      group("rotate("+f(42*sin(angle*2))+") scale("+f(.83+.33*z)+")",
+        faces.map(x=>x.face).join("")));
+  });
+}
+
+function render([title,sub,accent,violet,icon],t,texture){
   const shine=f(.36+.19*cos(t));
   const halo=series(16,i=>{
     const d=i*1.8+4*sin(t+i*.14);
@@ -177,6 +199,8 @@ function render([title,sub,accent,violet,icon],t){
     <linearGradient id="glass" x2=".74" y2=".96"><stop stop-color="${accent}"/><stop offset="${shine}" stop-color="${violet}"/><stop offset=".72" stop-color="#121b31"/><stop offset="1" stop-color="${violet}"/></linearGradient>
     <linearGradient id="gold" x2=".6" y2="1"><stop stop-color="#ffed94"/><stop offset="${shine}" stop-color="#ffab2c"/><stop offset=".68" stop-color="#ac4b08"/><stop offset="1" stop-color="#ffcf6e"/></linearGradient>
     <linearGradient id="ice" x2=".12" y2="1"><stop stop-color="white"/><stop offset=".53" stop-color="#f6ffff"/><stop offset="1" stop-color="${accent}"/></linearGradient>
+    <radialGradient id="fade"><stop offset=".75" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
+    <mask id="soft"><circle r="220" fill="url(#fade)"/></mask>
     <path id="flare" d="M0-23Q2-2 23 0Q2 2 0 23Q-2 2-23 0Q-2-2 0-23" fill="#fff"/>
   </defs>
   <rect width="1200" height="400" fill="url(#night)"/>
@@ -184,12 +208,16 @@ function render([title,sub,accent,violet,icon],t){
   <g opacity=".115">${halo}</g>
   <g transform="translate(946 197)">
     <g opacity=".34">${orbit}${circle(203,"none",accent)}${circle(240,"none",accent)}</g>
-    ${band}${glints}${model(icon,t,accent,violet)}
+    ${band}${jewels(t,accent,violet,false)}
+    ${texture ? '<image x="-220" y="-220" width="440" height="440" mask="url(#soft)" xlink:href="data:image/png;base64,'+texture+'"/>' : model(icon,t,accent,violet)}
+    ${glints}${jewels(t,accent,violet,true)}
     ${move(-174,-110,group("scale("+f(.67+.29*sin(t))+")",'<use xlink:href="#flare"/>'))}
     ${move(170,113,group("scale("+f(.59+.31*cos(t))+")",'<use xlink:href="#flare"/>'))}
   </g>
   <g font-family="Lato">
     ${logo}
+    <rect x="63" y="355" width="420" height="2" fill="${accent}" opacity=".24"/>
+    <rect x="${f(63+178*(1-cos(t)))}" y="353" rx="3" width="64" height="6" fill="${accent}"/>
     <text x="130" y="89" font-family="DejaVu Sans Mono" font-size="32" font-weight="bold" fill="${accent}" letter-spacing="6">${icon==="vault"?"DIGITAL STORE":"VAULTX"}</text>
     <text x="55" y="241" font-size="${Math.min(156,Math.round(1100/title.length))}" font-weight="900" fill="url(#ice)" letter-spacing="-3">${title}</text>
     <text x="62" y="315" font-size="38" font-weight="normal" fill="#dbe6ff">${sub.replaceAll("&","&amp;")}</text>
@@ -198,16 +226,26 @@ function render([title,sub,accent,violet,icon],t){
 }
 
 // Render once during the image build. Only the encoded assets ship to Railway.
+const tiles = {home:[0,0], movies:[1,0], wallet:[0,1], market:[1,1]};
+function textureFor(name) {
+  if (!tiles[name]) return;
+  const [x,y]=tiles[name];
+  return execFileSync("ffmpeg",["-v","error","-i","artwork.png",
+    "-vf","crop=iw/2:ih/2:iw*"+x+"/2:ih*"+y+"/2,scale=480:480",
+    "-frames:v","1","-threads","1","-f","image2pipe","-vcodec","png","pipe:1"],
+    {maxBuffer:4*1024*1024}).toString("base64");
+}
 const output="public/cards";
 mkdirSync(output,{recursive:true});
 const fps=20, frames=fps*4;
 const frameDir=mkdtempSync(join(tmpdir(),"vx-art-"));
 try {
   for (const [name,spec] of Object.entries(collection)){
+    const texture=textureFor(name);
     const dest=output+"/"+name;
     for(let frame=0;frame<frames;frame++){
-      const svg=render(spec,tau*frame/frames);
-      if (/NaN|undefined|Infinity/.test(svg)) throw Error("Invalid frame "+name);
+      const svg=render(spec,tau*frame/frames,texture);
+      if (/NaN|undefined|Infinity/.test(svg.replace(texture || "",""))) throw Error("Invalid frame "+name);
       const png=execFileSync("rsvg-convert",["-w","1080","-h","360"],{input:svg,maxBuffer:4*1024*1024});
       if(png.readUInt32BE(16)!==1080||png.readUInt32BE(20)!==360) throw Error("Invalid banner "+name);
       if(!frame) writeFileSync(dest+".png",png);

@@ -22,40 +22,51 @@ async function api(method, body) {
     },
   );
   const r = await res.json();
-  if (!r.ok) throw new Error(method);
+  if (!r.ok && method.startsWith("editMessage") && r.description?.includes("message is not modified")) return true;
+  if (!r.ok) throw Object.assign(new Error(method), {code:r.error_code});
   return r.result;
 }
 // Each illustration has a motion and a still edition. Cache Telegram file IDs
 // separately because Telegram cannot reuse an animation ID as a photo.
+const fitsCaption = text => text.replace(/<[^>]*>/g,"").replace(/&(amp|lt|gt);/g,"_").length <= 1024;
 const cardIds = new Map();
 const editions = [
   ["sendAnimation", "animation", "mp4", "video/mp4"],
   ["sendPhoto", "photo", "png", "image/png"],
 ];
 
-async function sendCard(name, chat_id, caption, reply_markup) {
+async function sendCard(name, chat_id, caption, reply_markup, previous) {
   const body = { chat_id, caption, parse_mode: "HTML", reply_markup };
-  if (name && caption.length <= 1024 && /^[a-zA-Z]+$/.test(name)) {
-    for (const [method, field, extension, mime] of editions) {
+  if (name && fitsCaption(caption) && /^[a-zA-Z]+$/.test(name)) {
+    for (const [sendMethod, field, extension, mime] of editions) {
       const asset = name + "." + extension;
       const file = "public/cards/" + asset;
       if (!existsSync(file)) continue;
+      const method = previous ? "editMessageMedia" : sendMethod;
       try {
         const cached = cardIds.get(asset);
-        if (cached) return await api(method, { ...body, [field]: cached });
-        const form = new FormData();
-        form.set("chat_id", chat_id);
-        form.set("caption", caption);
-        form.set("parse_mode", "HTML");
-        form.set("reply_markup", JSON.stringify(reply_markup));
-        form.set(field, new Blob([readFileSync(file)], { type: mime }), asset);
-        const sent = await api(method, form);
+        const existing = field === "animation" ? previous?.animation : previous?.photo?.at(-1);
+        if (cached && existing?.file_id === cached) {
+          return await api("editMessageCaption", {...body,message_id:previous.message_id});
+        }
+        const payload = previous ? {
+          chat_id, message_id:previous.message_id, reply_markup,
+          media:{type:field,media:cached || "attach://art",caption,parse_mode:"HTML"}
+        } : {...body,[field]:cached};
+        let request = payload;
+        if (!cached) {
+          request = new FormData();
+          for (const [k,v] of Object.entries(payload)) {
+            if (v !== undefined) request.set(k, typeof v === "object" ? JSON.stringify(v) : String(v));
+          }
+          request.set(previous ? "art" : field,new Blob([readFileSync(file)],{type:mime}),asset);
+        }
+        const sent = await api(method, request);
         const media = field === "animation" ? sent?.animation : sent?.photo?.at(-1);
         if (media?.file_id) cardIds.set(asset, media.file_id);
         return sent;
       } catch (err) {
-        // Do not resend an uncertain delivery on a timeout.
-        if (err.message !== method) throw err;
+        if (err.code !== 400) throw err;
         cardIds.delete(asset);
       }
     }
@@ -153,22 +164,27 @@ export async function startBot(store, owner, branding, settings) {
       hits = (recent.get(key) || []).filter((t) => now - t < 3000);
     if (hits.length >= 12) return;
     recent.set(key, [...hits, now]);
-    const send = (text, rows = [], photo, card) => {
-      const base = {
-        chat_id: key,
-        parse_mode: "HTML",
-        reply_markup: { inline_keyboard: rows },
-      };
-      if (photo) return api("sendPhoto", { ...base, photo, caption: text });
-      if (card && !q) return sendCard(card, key, text, base.reply_markup);
-      // A media message cannot be edited using editMessageText.
-      if (q && !m.photo && !m.animation && !m.document)
-        return api("editMessageText", {
-          ...base,
-          text,
-          message_id: m.message_id,
-        });
-      return api("sendMessage", { ...base, text });
+    const send = async (text, rows = [], photo, card) => {
+      const base = {chat_id:key,parse_mode:"HTML",reply_markup:{inline_keyboard:rows}};
+      const edit = {...base,message_id:m.message_id};
+      try {
+        if (photo && fitsCaption(text)) {
+          if (q) return await api("editMessageMedia", {...edit,
+            media:{type:"photo",media:photo,caption:text,parse_mode:"HTML"}});
+          return await api("sendPhoto",{...base,photo,caption:text});
+        }
+        if (card) return await sendCard(card,key,text,base.reply_markup,q ? m : undefined);
+        if (q && (m.animation || m.photo) && fitsCaption(text))
+          return await api("editMessageCaption",{...edit,caption:text});
+        if (q && !m.animation && !m.photo && !m.document)
+          return await api("editMessageText",{...edit,text});
+      } catch (err) {
+        // Only a definite rejection is safe to retry as a new message.
+        if (err.code !== 400 || !q) throw err;
+        if (photo && fitsCaption(text))
+          return api("sendPhoto",{...base,photo,caption:text});
+      }
+      return api("sendMessage",{...base,text});
     };
     const [cmd, ref] = (q ? undefined : m.text)?.split(" ") || [];
     const [op, arg] = q?.data.split(":") || [];
