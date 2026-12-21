@@ -22,7 +22,20 @@ async function api(method, body) {
     },
   );
   const r = await res.json();
-  if (!r.ok) throw new Error(method);
+  if (!r.ok) {
+    if (
+      method === "editMessageText" &&
+      r.description?.includes("message is not modified")
+    )
+      return true;
+    throw Object.assign(new Error(method), {
+      missingMessage:
+        method === "editMessageText" &&
+        /message to edit not found|message can.t be edited/i.test(
+          r.description || "",
+        ),
+    });
+  }
   return r.result;
 }
 export async function member(user_id, channel = CHANNEL) {
@@ -114,14 +127,23 @@ export async function startBot(store, owner, branding, settings) {
       hits = (recent.get(key) || []).filter((t) => now - t < 3000);
     if (hits.length >= 12) return;
     recent.set(key, [...hits, now]);
-    const send = (text, rows = []) =>
-      api(q ? "editMessageText" : "sendMessage", {
+    let targetMessage = q?.message.message_id;
+    const send = async (text, rows = [], target = targetMessage) => {
+      const body = {
         chat_id: key,
-        message_id: q?.message.message_id,
         text,
         parse_mode: "HTML",
         reply_markup: { inline_keyboard: rows },
-      });
+      };
+      if (target) {
+        try {
+          return await api("editMessageText", { ...body, message_id: target });
+        } catch (e) {
+          if (!e.missingMessage) throw e;
+        }
+      }
+      return api("sendMessage", body);
+    };
     const [cmd, ref] = (q ? undefined : m.text)?.split(" ") || [];
     const [op, arg] = q?.data.split(":") || [];
     const u = store.run((s) => {
@@ -219,6 +241,24 @@ export async function startBot(store, owner, branding, settings) {
           note = action(s, db, key, owner, { op, rev: +arg, id: "all" });
         return snapshot(s, key, owner);
       });
+      // Retire an existing admin's old persistent reply keyboard once.
+      if (
+        !q &&
+        state.admin?.perms.includes("review") &&
+        !u.inlineMenu &&
+        (cmd === "/start" || cmd === "/admin" || m.text === "Admin Panel")
+      ) {
+        const marker = await api("sendMessage", {
+          chat_id: key,
+          text: "VaultX",
+          disable_notification: true,
+          reply_markup: { remove_keyboard: true },
+        });
+        store.run((s) => {
+          s.users[key].inlineMenu = true;
+        });
+        targetMessage = marker.message_id;
+      }
       return await native({
         store,
         key,

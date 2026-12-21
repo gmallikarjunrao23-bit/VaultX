@@ -56,12 +56,12 @@ const { server } = await import("../server.js");
 if (!server.listening) await once(server, "listening");
 const base = "http://127.0.0.1:" + server.address().port;
 let n = 2;
-async function chat(id, text, data) {
+async function chat(id, text, data, messageId = n) {
   const message = {
     chat: { id, type: "private" },
     text,
     from: { id, first_name: "Member" },
-    message_id: n,
+    message_id: messageId,
   };
   const begin = calls.length;
   deliver({
@@ -121,7 +121,35 @@ try {
   );
   assert.equal(invoice.currency, "XTR");
   assert.equal(invoice.prices[0].amount, 20);
-  await chat(key, null, "accept:en");
+  const ownerMenu = await chat(key, null, "accept:en", 87);
+  const find = (body, text) =>
+    body.reply_markup.inline_keyboard.flat().find((b) => b.text === text)
+      .callback_data;
+  const begin = calls.length;
+  const admin = await chat(key, null, find(ownerMenu, "Admin Panel"), 87);
+  assert.match(admin.text, /members/);
+  const rates = await chat(key, null, find(admin, "Credit rates"), 87);
+  const prompt = await chat(key, null, find(rates, "Welcome · 5"), 87);
+  assert.match(prompt.text, /credits/);
+  const confirmation = await chat(key, "6");
+  const back = await chat(key, null, find(confirmation, "Cancel"), 87);
+  assert.match(back.text, /members/);
+  const restored = await chat(key, null, find(back, "Main Menu"), 87);
+  assert.equal(find(restored, "Admin Panel"), "admin");
+  const changes = calls
+    .slice(begin)
+    .filter((c) =>
+      ["editMessageText", "sendMessage", "deleteMessage"].includes(c.method),
+    );
+  assert.equal(changes.length, 6);
+  assert.ok(
+    changes.every(
+      (c) => c.method === "editMessageText" && c.body.message_id === 87,
+    ),
+  );
+  console.log(
+    "Admin navigation, input, cancel and home all reused the same message",
+  );
   assert.match((await chat(key, "/admin")).text, /members/);
   assert.ok(!JSON.stringify(calls).includes("web_app"));
   console.log(

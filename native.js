@@ -208,10 +208,19 @@ export async function native({
   };
   const owned = (k) => u.library.some((l) => l.id === k && !l.refunded);
   const flow = store.run((s) => s.chat?.[key]);
+  const canReview = state.admin?.perms.includes("review");
+  // Continue a typed response in the message that asked for it.
+  const panelId = canReview
+    ? (q?.message?.message_id ?? (!route ? flow?.panelId : undefined))
+    : undefined;
+  if (!q && panelId) {
+    const reply = send;
+    send = (text, rows) => reply(text, rows, panelId);
+  }
   const save = (value) =>
     store.run((s) => {
       s.chat ??= {};
-      if (value) s.chat[key] = value;
+      if (value) s.chat[key] = { ...value, panelId };
       else delete s.chat[key];
     });
   const show = (text, ...rows) => send(text, [...rows, home]);
@@ -228,14 +237,31 @@ export async function native({
   if (flow && route && !["category", "submitFile", "commit"].includes(route))
     save(null);
   if (route === "home" || route === "accept" || (!route && !flow)) {
+    const title =
+      menuTitle +
+      "\n" +
+      (note ? escape(note) + "\n" : "") +
+      "Choose an option below.";
+    // Telegram reply keyboards send text. Use callbacks for admin navigation.
+    if (canReview) {
+      const rows = menu.map((row) =>
+        row.map(([p, name, style]) =>
+          button(
+            translate(p, name),
+            p === "daily" ? "daily:" + u.rev : p,
+            style,
+          ),
+        ),
+      );
+      rows.push([green("Admin Panel", "admin")]);
+      return send(title, rows);
+    }
     const keyboard = menu.map((row) =>
       row.map(([p, name, style]) => ({
         text: translate(p, name),
         style: style || "primary",
       })),
     );
-    if (state.admin?.perms.includes("review"))
-      keyboard.push([{ text: "Admin Panel", style: "success" }]);
     if (q)
       await api("deleteMessage", {
         chat_id: key,
@@ -243,11 +269,7 @@ export async function native({
       }).catch(() => {});
     return api("sendMessage", {
       chat_id: key,
-      text:
-        menuTitle +
-        "\n" +
-        (note ? escape(note) + "\n" : "") +
-        "Choose an option below.",
+      text: title,
       parse_mode: "HTML",
       reply_markup: { keyboard, resize_keyboard: true, is_persistent: true },
     });
@@ -513,7 +535,8 @@ export async function native({
       route === "commit" ||
       (!route && flow?.type === "input"))
   ) {
-    const back = [button("Admin Panel", "admin")];
+    const back = [button("‹ Back to Admin", "admin")];
+    const cancel = [red("Cancel", "admin")];
     const panel = (text, ...rows) => send(text, [...rows, back, home]);
     const ask = (label, a) => {
       save({ type: "input", a });
