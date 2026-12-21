@@ -8,7 +8,7 @@ import {
   Invalid,
 } from "./core.js";
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 const { CHANNEL, CHANNEL_LINK, BOT_TOKEN } = process.env;
 async function api(method, body) {
   const form = body instanceof FormData;
@@ -25,6 +25,34 @@ async function api(method, body) {
   if (!r.ok) throw new Error(method);
   return r.result;
 }
+// Telegram keeps a reusable media ID after the first upload of each design.
+const cardIds = new Map();
+async function sendCard(name, chat_id, caption, reply_markup) {
+  const body = { chat_id, caption, parse_mode: "HTML", reply_markup };
+  const file = "public/cards/" + name + ".png";
+  if (name && caption.length <= 1024 && /^[a-zA-Z]+$/.test(name) && existsSync(file)) {
+    try {
+      if (cardIds.has(name)) {
+        return await api("sendPhoto", { ...body, photo: cardIds.get(name) });
+      }
+      const form = new FormData();
+      form.set("chat_id", chat_id);
+      form.set("caption", caption);
+      form.set("parse_mode", "HTML");
+      form.set("reply_markup", JSON.stringify(reply_markup));
+      form.set("photo", new Blob([readFileSync(file)], { type: "image/png" }), name + ".png");
+      const sent = await api("sendPhoto", form);
+      const photoId = sent?.photo?.at(-1)?.file_id;
+      if (photoId) cardIds.set(name, photoId);
+      return sent;
+    } catch (err) {
+      cardIds.delete(name);
+      if (err.message !== "sendPhoto") throw err;
+    }
+  }
+  return api("sendMessage", { chat_id, text: caption, parse_mode: "HTML", reply_markup });
+}
+
 export async function member(user_id, channel = CHANNEL) {
   if (!channel) return true;
   const m = await api("getChatMember", { chat_id: channel, user_id });
@@ -115,13 +143,14 @@ export async function startBot(store, owner, branding, settings) {
       hits = (recent.get(key) || []).filter((t) => now - t < 3000);
     if (hits.length >= 12) return;
     recent.set(key, [...hits, now]);
-    const send = (text, rows = [], photo) => {
+    const send = (text, rows = [], photo, card) => {
       const base = {
         chat_id: key,
         parse_mode: "HTML",
         reply_markup: { inline_keyboard: rows },
       };
       if (photo) return api("sendPhoto", { ...base, photo, caption: text });
+      if (card && !q) return sendCard(card, key, text, base.reply_markup);
       // A photo message cannot be edited using editMessageText.
       if (q && !m.photo)
         return api("editMessageText", {
@@ -150,31 +179,17 @@ export async function startBot(store, owner, branding, settings) {
     if (cmd === "/id") return send("Telegram ID · <code>" + key + "</code>");
     if (u.banned) return send("Contact @DEVILHASHJ");
     if (!u.joined && !["lang", "accept"].includes(op)) {
-      if (!q) {
-        const form = new FormData();
-        form.set("chat_id", key);
-        form.set(
-          "photo",
-          new Blob([readFileSync("public/hero.png")], { type: "image/png" }),
-          "vault.png",
-        );
-        await api("sendPhoto", form).catch(() => {});
-      }
       return send(
-        "<b>" +
-          brand +
-          "</b> · " +
-          esc(branding?.welcome || "") +
-          " Digital File Store\n\nWelcome, " +
-          esc(u.name) +
-          "!\nChoose a language · భాష · भाषा",
+        "<b>Welcome to " + brand + ", " + esc(u.name) + "!</b>\n\n" +
+        (branding?.welcome ? esc(branding.welcome) + "\n" : "") +
+        "Choose a language · భాష · भाषा",
         [
           [
             cb("English", "lang:en"),
             cb("తెలుగు", "lang:te"),
             cb("हिन्दी", "lang:hi"),
           ],
-        ],
+        ], undefined, "home",
       );
     }
     if (key !== owner)
@@ -235,7 +250,8 @@ export async function startBot(store, owner, branding, settings) {
         api,
         deliver,
         send,
-        sendKeyboard: (text, keyboard, photo) =>
+        sendKeyboard: (text, keyboard, photo, card) =>
+          card && !photo ? sendCard(card, key, text, {keyboard, resize_keyboard:true, is_persistent:true}) :
           api(photo ? "sendPhoto" : "sendMessage", {
             chat_id: key,
             ...(photo ? { photo, caption: text } : { text }),
@@ -283,7 +299,7 @@ export async function startBot(store, owner, branding, settings) {
           ],
         );
       if (e instanceof Invalid)
-        return send(esc(e.message), [[cb("Home", "home")]]);
+        return send("<b>VaultX</b>  ·  " + esc(e.message), [[cb("Home", "home")]]);
       console.error("Bot action failed", update.update_id);
       return send(
         "Could not finish this step. Check My Files or My Sales before trying again.",

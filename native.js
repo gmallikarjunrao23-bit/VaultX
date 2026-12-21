@@ -46,6 +46,16 @@ const menu = [
   ],
   [["support", "Support"]],
 ];
+const symbols = {
+  market: "🛍", myMovies: "🍿", library: "📁", wallet: "💳",
+  daily: "🎁", refer: "🤝", sell: "📤", seller: "📊", support: "💬",
+};
+const labelFor = (p, label) => symbols[p] ? symbols[p] + " " + label : label;
+const cardRoutes = new Set([
+  "market", "movies", "myMovies", "library", "wallet", "stars", "daily",
+  "refer", "sell", "seller", "support", "queue", "admin"
+]);
+const progress = (step, total) => "▰".repeat(step) + "▱".repeat(total - step);
 const keys = {
   start: "home",
 
@@ -216,12 +226,12 @@ export async function native({
   if (choice) arg = id;
   const entry = menu
     .flat()
-    .find(([p, name]) => [name, translate(p, name)].includes(m.text));
+    .find(([p, name]) => [name, translate(p, name), labelFor(p, translate(p, name))].includes(m.text));
   const route = q
     ? op
     : choice
       ? selection
-      : m.text === "Admin Panel"
+      : ["Admin Panel","⚙️ Admin Panel"].includes(m.text)
         ? "admin"
         : cmd?.startsWith("/") && Object.hasOwn(keys, cmd.slice(1))
           ? keys[cmd.slice(1)]
@@ -235,6 +245,11 @@ export async function native({
       route === "queue" ||
       route?.startsWith("a_") ||
       !!current);
+  const card = cardRoutes.has(route) ? route : undefined;
+  if (card && !usingPanel) {
+    const post = send;
+    send = (text, rows, photo) => post(text, rows, photo, card);
+  }
   if (usingPanel && sendKeyboard) {
     const regularSend = send;
     send = async (text, rows = [], photo) => {
@@ -257,7 +272,7 @@ export async function native({
           return { text: label, style: b.style };
         }),
       );
-      const result = await sendKeyboard(text, keyboard, photo);
+      const result = await sendKeyboard(text, keyboard, photo, card);
       store.run((s) => {
         s.adminKeys ??= {};
         s.adminKeys[key] = actions;
@@ -281,16 +296,12 @@ export async function native({
       else delete s.chat[key];
     });
   const show = (text, ...rows) => send(text, [...rows, home]);
+  const purchases = u.library.filter(l => !l.refunded);
+  const films = purchases.filter(l => l.kind === "movie").length;
   const menuTitle =
-    "<b>" +
-    brand +
-    "</b>  ·  " +
-    escape(u.name) +
-    "\n<blockquote>✦ Credits: " +
-    u.balance +
-    "\nMy files: " +
-    u.library.filter((l) => !l.refunded && l.kind !== "movie").length +
-    "</blockquote>";
+    "<b>Welcome, " + escape(u.name) + "</b>  ·  <code>" + u.id + "</code>\n\n" +
+    "<blockquote>✦ <b>Credits: " + u.balance + "</b>\n" +
+    "Files  " + (purchases.length-films) + "     ·     Movies  " + films + "</blockquote>";
   if (
     flow &&
     route &&
@@ -303,26 +314,23 @@ export async function native({
     });
     const keyboard = menu.map((row) =>
       row.map(([p, name, style]) => ({
-        text: translate(p, name),
+        text: labelFor(p, translate(p, name)),
         style: style || "primary",
       })),
     );
     if (state.admin?.perms.includes("review"))
-      keyboard.push([{ text: "Admin Panel", style: "success" }]);
+      keyboard.push([{ text: "⚙️ Admin Panel", style: "success" }]);
     if (q)
       await api("deleteMessage", {
         chat_id: key,
         message_id: m.message_id,
       }).catch(() => {});
+    const greeting = menuTitle + (note ? "\n" + escape(note) : "") +
+      "\n<i>Choose from the keyboard below.</i>";
+    if (sendKeyboard) return sendKeyboard(greeting, keyboard, undefined, "home");
     return api("sendMessage", {
-      chat_id: key,
-      text:
-        menuTitle +
-        "\n" +
-        (note ? escape(note) + "\n" : "") +
-        "Choose an option below.",
-      parse_mode: "HTML",
-      reply_markup: { keyboard, resize_keyboard: true, is_persistent: true },
+      chat_id: key, text: greeting, parse_mode: "HTML",
+      reply_markup: {keyboard, resize_keyboard:true, is_persistent:true}
     });
   }
   if (route === "movies" || route === "myMovies") {
@@ -330,13 +338,13 @@ export async function native({
     const list = state.movies.filter((x) => (mine ? owned(x.id) : !x.hidden));
     return show(
       (mine
-        ? "<b>My Movies</b>"
-        : "<b>Movies</b> · " + state.moviePrice + " credits each") +
+        ? "<b>My Movies</b>  ·  "+list.length+" saved"
+        : "<b>Movies</b>  ·  " + state.moviePrice + " credits each\n<blockquote>" + list.length + " available   ·   " + u.balance + " credits left</blockquote>") +
         "\n" +
         (list.length
           ? mine
-            ? "Choose a movie to receive it again for free."
-            : "Choose a movie to see its price and confirm."
+            ? "Tap a title to watch again for free."
+            : "Tap a title to see the poster and details."
           : mine
             ? "Your purchased movies will appear here."
             : "No movies available yet."),
@@ -429,9 +437,9 @@ export async function native({
   }
   if (route === "support")
     return show(
-      "<b>Support</b>\n<blockquote>Contact " +
+      "<b>How can we help?</b>\n\n<blockquote>VaultX Support  ·  " +
         escape(branding?.support || "@DEVILHASHJ") +
-        "</blockquote>Include your file ID if you need help with an order.",
+        "\nYour ID  ·  <code>" + u.id + "</code></blockquote>\nFor order help, include your receipt ID.",
       [
         {
           text: "Message Support",
@@ -446,22 +454,22 @@ export async function native({
       Math.min(Math.floor((u.history.length - 1) / 6), Number(arg) || 0),
     );
     return show(
-      "<b>My Credits</b>\n<blockquote>✦ " +
+      "<b>Available balance</b>\n<blockquote>✦ <b>" +
         u.balance +
-        " credits\nID: " +
+        " credits</b>   ·   <code>" +
         u.id +
-        "</blockquote>\n" +
+        "</code></blockquote>\n<b>Activity</b>  ·  Page " + (page+1) + "\n\n" +
         u.history
           .slice(page * 6, page * 6 + 6)
           .map(
             (x) =>
               new Date(x.t).toISOString().slice(0, 10) +
               " · " +
-              escape(x.reason.slice(0, 95)) +
+              "<b>" + escape(x.reason.slice(0, 54)) + "</b>" +
               " · " +
               (x.amount > 0 ? "+" : "") +
               x.amount +
-              "\n<code>" +
+              "\nReceipt  ·  <code>" +
               x.id +
               "</code>",
           )
@@ -476,7 +484,7 @@ export async function native({
   if (route === "stars")
     return show(
       state.starRate
-        ? "<b>Buy Credits</b>\nPay with Telegram Stars. Credits can only be used here."
+        ? "<b>Choose a pack</b>\n<blockquote>100 credits  ·  " + state.starRate + " ⭐</blockquote>\nPay with Telegram Stars. Credits work only in VaultX."
         : "Credit purchases are paused.",
       ...(state.starRate
         ? [100, 500, 1000].map((n) => [
@@ -499,9 +507,9 @@ export async function native({
   }
   if (route === "refer")
     return show(
-      "<b>Invite friends</b>\nQualified invites: " +
+      "<b>Your invites</b>\n<blockquote>Qualified invites: " +
         u.history.filter((h) => h.kind === "Referral").length +
-        " · Limit 10 per day\nEarn " +
+        "  ·  Up to 10 per day</blockquote>\nEarn " +
         state.config.referral +
         " credits when a friend checks in twice, at least 24 hours after joining.\n\nhttps://t.me/" +
         me.username +
@@ -509,7 +517,7 @@ export async function native({
         u.id,
     );
   if (route === "daily")
-    return show("<b>" + escape(note || run({ op: "daily" })) + "</b>", [
+    return show("✅ <b>" + escape(note || run({ op: "daily" })) + "</b>\n\nNext bonus at <b>00:00 UTC</b>.", [
       button("My Credits", "wallet"),
     ]);
   if (route === "find") {
@@ -566,10 +574,18 @@ export async function native({
       queue: "Files to review",
     }[route];
     return show(
-      "<b>" +
-        title +
-        "</b>\n" +
-        (list.length ? "Choose a file." : "No files here yet."),
+      "<b>" + title + "</b>  ·  " + list.length +
+        (list.length ? "\n\n" + ({
+          market: "Select a file to see its price and license.",
+          library: "Tap a file to download it again for free.",
+          queue: "Check the file before approving payment.",
+          seller: "Select a file to check its review."
+        })[route] : "\n\n" + ({
+          market: "No files are available yet.",
+          library: "Your purchases will appear here.",
+          queue: "All caught up. No files need review.",
+          seller: "Use Sell Your File to send your first upload."
+        })[route]),
       ...pageRows(
         list,
         arg,
@@ -751,18 +767,14 @@ export async function native({
         .flatMap((v) => v.library)
         .filter((l) => l.paid && !l.refunded);
       return show(
-        "<b>VaultX · Admin</b>\n<blockquote>" +
-          users.length +
-          " members · " +
-          users.reduce((n, v) => n + v.balance, 0) +
-          " credits\n" +
-          active.filter(publicFile).length +
-          " files · " +
-          orders.length +
-          " paid orders\n" +
-          orders.reduce((n, l) => n + l.paid, 0) +
-          " credits spent</blockquote>" +
-          (s.maintenance ? "Store paused" : ""),
+        "<b>" + (s.maintenance ? "🔴 Store paused" : "🟢 Store open") + "</b>\n\n" +
+        "<blockquote>" + users.length + " members   ·   " +
+          users.reduce((n,v)=>n+v.balance,0) + " credits\n" +
+          active.filter(publicFile).length + " files   ·   " +
+          s.movies.filter(x=>!x.hidden).length + " movies\n" +
+          orders.length + " paid orders   ·   " +
+          orders.reduce((n,l)=>n+l.paid,0) + " credits spent</blockquote>\n" +
+        "<b>Review queue</b>  ·  " + state.products.filter(allowed).length + " waiting",
         [
           green(
             "Review files · " + state.products.filter(allowed).length,
@@ -820,7 +832,7 @@ export async function native({
           (step + 1) +
           "/4 · " +
           movieSteps[step] +
-          "</b>\n" +
+          "</b>\n" + progress(step+1,4) + "\n\n" +
           (a.name ? escape(a.name) + "\n" : "") +
           movieInstructions[step],
         [[...(step ? [button("‹ Back", "a_movieBack")] : []), ...cancel]],
@@ -1439,7 +1451,7 @@ export async function native({
     );
     save({ type: "sell", step: "file", nonce: randomUUID().slice(0, 8) });
     return send(
-      "<b>Sell Your File</b>\nSend a file as a document (up to 5 MB).\nSupported: txt, md, csv, json, png, jpg, webp, css, py, html, js.\n\n" +
+      "<b>Upload a file</b>  ·  Step 1\n" + progress(1,key===owner?5:6) + "\n\nSend a document up to <b>5 MB</b>.\n<blockquote>TXT · MD · CSV · JSON · PNG · JPG · WEBP\nCSS · PY · HTML · JS</blockquote>\n" +
         (key === owner
           ? "Confirm to publish directly."
           : "An admin checks your file first. You get paid only if it is approved."),
@@ -1449,7 +1461,8 @@ export async function native({
   if (flow?.type === "sell") {
     const prompt = (text) => {
       save(flow);
-      return send(text, [cancel]);
+      const step = {name:2,description:3,price:5,ask:6}[flow.step];
+      return send("<b>Sell a file</b>  ·  Step " + step + "\n" + progress(step,key===owner?5:6) + "\n\n" + text, [cancel]);
     };
     if (route === "category") {
       check(flow.step === "category" && price === flow.nonce && categories[id]);
@@ -1530,7 +1543,7 @@ export async function native({
         flow.description = value;
         flow.step = "category";
         save(flow);
-        return send("Choose a category.", [
+        return send("<b>Choose a category</b>  ·  Step 4\n"+progress(4,key===owner?5:6), [
           ...categories.map((c, i) => [
             button(c, "category:" + i + ":" + flow.nonce),
           ]),

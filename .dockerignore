@@ -6,3 +6,6 @@
 public/*
 !public/hero.png
 !catalog/
+
+!tests/
+!tests/*.js

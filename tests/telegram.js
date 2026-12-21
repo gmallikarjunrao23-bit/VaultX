@@ -28,6 +28,12 @@ globalThis.fetch = async (url, options) => {
     options.body instanceof FormData
       ? Object.fromEntries(options.body)
       : JSON.parse(options.body);
+  if (method === "sendPhoto") {
+    if (typeof body.reply_markup === "string")
+      body.reply_markup = JSON.parse(body.reply_markup);
+    assert.ok(body.caption.length <= 1024);
+    body.text = body.caption;
+  }
   calls.push({ method, body });
   let result = true;
   if (method === "createInvoiceLink") result = "https://t.me/$test";
@@ -98,24 +104,25 @@ try {
   await chat(uid, null, "lang:en");
   const menu = await chat(uid, null, "accept:en");
   assert.match(menu.text, /Credits: 5/);
+  assert.match(menu.text, /Files  0/);
   assert.deepEqual(
     menu.reply_markup.keyboard.flat().map((b) => b.text),
     [
-      "Buy Files",
+      "🛍 Buy Files",
       "🎬 Movies",
-      "My Movies",
-      "My Files",
-      "My Credits",
-      "Daily Bonus",
-      "Invite Friends",
-      "Sell Your File",
-      "My Sales",
-      "Support",
+      "🍿 My Movies",
+      "📁 My Files",
+      "💳 My Credits",
+      "🎁 Daily Bonus",
+      "🤝 Invite Friends",
+      "📤 Sell Your File",
+      "📊 My Sales",
+      "💬 Support",
     ],
   );
-  assert.match((await chat(uid, "Daily Bonus")).text, /\+1 credit/);
+  assert.match((await chat(uid, "🎁 Daily Bonus")).text, /\+1 credit/);
   assert.match((await chat(uid, null, "spin:2")).text, /menu/);
-  assert.match((await chat(uid, "My Credits")).text, /6 credits/);
+  assert.match((await chat(uid, "💳 My Credits")).text, /6 credits/);
   assert.match((await chat(uid, "/admin")).text, /Admin access required/);
   const packs = await chat(uid, "/buy");
   const invoice = await chat(
@@ -128,9 +135,9 @@ try {
   const ownerMenu = await chat(key, null, "accept:en", 87);
   const buttons = (body) =>
     body.reply_markup.keyboard.flat().map((b) => b.text);
-  assert.ok(buttons(ownerMenu).includes("Admin Panel"));
+  assert.ok(buttons(ownerMenu).includes("⚙️ Admin Panel"));
   const begin = calls.length;
-  const admin = await chat(key, "Admin Panel");
+  const admin = await chat(key, "⚙️ Admin Panel");
   assert.match(admin.text, /members/);
   assert.ok(buttons(admin).includes("Credit rates"));
   assert.ok(buttons(admin).includes("‹ Back"));
@@ -147,7 +154,7 @@ try {
   assert.ok(
     calls
       .slice(begin)
-      .filter((c) => c.method === "sendMessage")
+      .filter((c) => ["sendMessage","sendPhoto"].includes(c.method))
       .every(
         (c) =>
           c.body.reply_markup?.keyboard && !c.body.reply_markup.inline_keyboard,
@@ -203,6 +210,11 @@ try {
     "Movie title, poster, description, back, file, confirmation and buyer preview passed",
   );
   assert.ok(!calls.some((c) => c.method === "sendVideo"));
+  if (process.env.CHECK_CARDS) {
+    const files = calls.map(c => c.body.photo?.name);
+    for (const section of ["home", "admin", "wallet", "daily", "movies", "stars"])
+      assert.ok(files.includes(section + ".png"), "Missing " + section);
+  }
   assert.ok(!JSON.stringify(calls).includes("web_app"));
   console.log(
     "Bot-only onboarding, channel gate, commands, payments and retired routes passed",
