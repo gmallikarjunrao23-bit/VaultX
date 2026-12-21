@@ -1,5 +1,7 @@
 import {
   account,
+  precheckout,
+  settleStars,
   action,
   snapshot,
   permissions,
@@ -24,6 +26,13 @@ async function api(method, body) {
   const r = await res.json();
   if (!r.ok) throw new Error(method);
   return r.result;
+}
+export async function invoiceLink(quote) {
+  try {
+    return await api("createInvoiceLink", quote);
+  } catch {
+    throw new Invalid("Could not open Telegram Stars. Retry in My Wallet.");
+  }
 }
 export async function member(user_id, channel = CHANNEL) {
   if (!channel) return true;
@@ -61,6 +70,35 @@ export async function startBot(store, owner, branding, settings) {
     throw Error("Clone identity does not match the approved bot");
   const brand = esc(branding?.name || "VaultX");
   async function handle(update) {
+    if (update.pre_checkout_query) {
+      const q = update.pre_checkout_query;
+      const ok =
+        (!branding || settings()?.status === "Approved") &&
+        store.run((s) => precheckout(s, q));
+      return api("answerPreCheckoutQuery", {
+        pre_checkout_query_id: q.id,
+        ok,
+        ...(!ok
+          ? {
+              error_message:
+                "Invoice unavailable. Open a new invoice in My Wallet.",
+            }
+          : {}),
+      });
+    }
+    const payment = update.message;
+    if (
+      payment?.chat.type === "private" &&
+      (payment.successful_payment || payment.refunded_payment)
+    ) {
+      const receipt = store.run((s) => settleStars(s, payment));
+      if (receipt)
+        await api("sendMessage", {
+          chat_id: payment.chat.id,
+          text: receipt,
+        }).catch(() => console.error("Receipt delivery failed"));
+      return;
+    }
     if (branding && settings()?.status !== "Approved") return;
     const q = update.callback_query,
       m = q?.message || update.message;
@@ -105,6 +143,11 @@ export async function startBot(store, owner, branding, settings) {
       });
       return send("Saved · " + ref + " · Choose in /admin → Broadcast.");
     }
+    if (cmd === "/paysupport")
+      return send(
+        "⭐ VaultX payment support\nContact @DEVILHASHJ with your receipt ID, Stars amount and date. Never share passwords or verification codes.",
+        [[web("Open support", "/?page=support")]],
+      );
     if (cmd === "/id") return send("Telegram ID · <code>" + key + "</code>");
     if (u.banned) return send("Contact @DEVILHASHJ");
     if (!u.joined && !["lang", "accept"].includes(op)) {
@@ -214,6 +257,14 @@ export async function startBot(store, owner, branding, settings) {
           ],
         );
       }
+      if (cmd === "/buy")
+        return send(
+          "⭐ Buy Vault Coins · " +
+            (state.starRate
+              ? state.starRate + " Stars per 100 VC"
+              : "Sales paused"),
+          [[web("My Wallet", "/?page=wallet")]],
+        );
       if (cmd === "/admin")
         return send(
           state.admin ? "VaultX • Administration" : "Access denied",
@@ -286,7 +337,7 @@ export async function startBot(store, owner, branding, settings) {
         const updates = await api("getUpdates", {
           offset,
           timeout: 25,
-          allowed_updates: ["message", "callback_query"],
+          allowed_updates: ["message", "callback_query", "pre_checkout_query"],
         });
         lastPoll = Date.now();
         for (const update of updates) {
@@ -294,6 +345,11 @@ export async function startBot(store, owner, branding, settings) {
             await handle(update);
           } catch {
             console.error("Telegram delivery failed", update.update_id);
+            if (
+              update.message?.successful_payment ||
+              update.message?.refunded_payment
+            )
+              throw Error("Retry settlement");
           }
           store.run((s) => (s.offset = update.update_id + 1));
         }

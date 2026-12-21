@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   tick,
+  starQuote,
+  precheckout,
+  settleStars,
   account,
   action,
   snapshot,
@@ -478,4 +481,42 @@ test("checkout reports the full VC shortage without deducting or consuming the c
   assert.equal(get().u.balance, 50);
   assert.equal(get().u.coupons[0].id, coupon);
   assert.equal(get().u.library.length, 0);
+});
+test("Star checkout validates identity, currency, amount, expiry and duplicate delivery", () => {
+  const { get, run, owner, call } = fixture();
+  const t = Date.UTC(2026, 0, 5);
+  const invoice = run((s) => starQuote(s, "2", { coins: 100, rate: 20 }, t));
+  assert.equal(invoice.prices[0].amount, 20);
+  const q = {
+    id: "query",
+    from: { id: 2 },
+    currency: "XTR",
+    invoice_payload: invoice.payload,
+    total_amount: 20,
+  };
+  const approve = (change = {}, time = t) =>
+    run((s) => precheckout(s, { ...q, ...change }, time));
+  assert.equal(approve({ from: { id: 3 } }), false);
+  assert.equal(approve({ total_amount: 1 }), false);
+  assert.equal(approve({ currency: "USD" }), false);
+  assert.equal(approve({}, t + day), false);
+  assert.ok(approve());
+  assert.equal(approve({ id: "second" }), false);
+  const payment = { ...q, telegram_payment_charge_id: "receipt" };
+  const deliver = (field = "successful_payment") =>
+    run((s) => settleStars(s, { chat: { id: 2 }, [field]: payment }, t + day));
+  assert.throws(() => call("2", "settleStars", payment));
+  deliver();
+  deliver();
+  assert.equal(get().u.balance, 150);
+  assert.equal(get().u.history.filter((h) => h.kind === "Stars").length, 1);
+  assert.equal(approve(), false);
+  deliver("refunded_payment");
+  deliver("refunded_payment");
+  assert.equal(get().u.balance, 50);
+  assert.throws(() => call("2", "stars", { rate: 1, confirm: true }));
+  owner("stars", { rate: 0 });
+  assert.throws(() =>
+    run((s) => starQuote(s, "2", { coins: 100, rate: 0 }, t + day)),
+  );
 });

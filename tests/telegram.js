@@ -18,6 +18,7 @@ Object.assign(process.env, {
 const realFetch = fetch,
   calls = [],
   updates = [];
+let deliver;
 let membership = "left";
 globalThis.fetch = async (url, options) => {
   if (!url.startsWith("https://api.telegram.org/"))
@@ -29,10 +30,15 @@ globalThis.fetch = async (url, options) => {
       : JSON.parse(options.body);
   calls.push({ method, body });
   let result = true;
+  if (method === "createInvoiceLink") result = "https://t.me/$test";
   if (method === "getMe") result = { username: "VaultXTestBot" };
   if (method === "getChatMember") result = { status: membership };
   if (method === "getUpdates") {
-    if (!updates.length) return new Promise(() => {});
+    if (!updates.length)
+      return new Promise((resolve) => {
+        deliver = (update) =>
+          resolve(Response.json({ ok: true, result: [update] }));
+      });
     result = updates.splice(0);
   }
   return Response.json({ ok: true, result });
@@ -94,6 +100,42 @@ try {
   ).json();
   assert.equal(order.u.balance, 25);
   assert.equal(calls.filter((c) => c.method === "sendDocument").length, 1);
+  const invoice = await (
+    await post(78905643, { op: "invoice", coins: 500, rate: 20 })
+  ).json();
+  assert.equal(invoice.invoice, "https://t.me/$test");
+  const { payload, prices, currency } = calls.find(
+    (c) => c.method === "createInvoiceLink",
+  ).body;
+  assert.equal(prices[0].amount, 100);
+  assert.equal(currency, "XTR");
+  const q = {
+    from: { id: 78905643 },
+    currency,
+    total_amount: 100,
+    invoice_payload: payload,
+    id: "query",
+  };
+  deliver({ update_id: 3, pre_checkout_query: q });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(
+    calls.find((c) => c.method === "answerPreCheckoutQuery").body.ok,
+    true,
+  );
+  assert.equal((await (await post(78905643)).json()).u.balance, 25);
+  deliver({
+    update_id: 4,
+    message: {
+      chat: { id: 78905643, type: "private" },
+      successful_payment: {
+        ...q,
+        telegram_payment_charge_id: "offline-charge",
+      },
+    },
+  });
+  await new Promise((r) => setImmediate(r));
+  assert.equal((await (await post(78905643)).json()).u.balance, 525);
+  console.log("Star invoice and delivery passed");
   console.log(
     "Telegram contract passed · onboarding, channel, signed identity, role check and document send",
   );

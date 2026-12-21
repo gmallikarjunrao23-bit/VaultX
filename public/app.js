@@ -131,6 +131,7 @@ function confirmAction(name, html, fn, missing = 0) {
         "</div>",
       row(
         btn("Cancel", () => dlg.close()),
+        missing && S.starRate && !S.preview ? link("⭐ Buy VC", "wallet") : "",
         missing
           ? link(
               { en: "Earn VC", te: "VC సంపాదించండి", hi: "VC कमाएँ" }[U.lang],
@@ -172,6 +173,28 @@ async function api(body = {}, next) {
     const data = await res.json();
     if (!res.ok)
       throw Error(data.shortfall ? shortage(data.shortfall) : data.error);
+    if (body.op === "invoice") {
+      if (!tg?.openInvoice || !data.invoice)
+        throw Error("Update Telegram and reopen My Wallet.");
+      dlg.close();
+      tg.openInvoice(data.invoice, (status) => {
+        if (status === "paid" || status === "pending") {
+          toast(
+            "Waiting for Telegram confirmation. Check My Wallet or /paysupport.",
+          );
+          for (const delay of [800, 3500, 9000])
+            setTimeout(() => {
+              if (page === "wallet" && !dlg.open) api();
+            }, delay);
+        } else
+          toast(
+            status === "cancelled"
+              ? "Payment cancelled"
+              : "Payment failed. Check your wallet before retrying.",
+          );
+      });
+      return;
+    }
     if (body.op === "download") {
       toast(data.message);
       return;
@@ -1258,6 +1281,41 @@ function stats(obj) {
     4,
   );
 }
+function buyStars() {
+  if (!S.starRate) return small("Star purchases paused");
+  if (S.preview)
+    return small("Stars payments are available in the live Telegram bot.");
+  return panel(
+    stack(
+      row(
+        title("⭐ Buy Vault Coins"),
+        btn(icon("refresh-cw") + " Refresh", () => api(), "text"),
+      ),
+      small(
+        "Virtual credits only · No cash value or withdrawals. For payment help use /paysupport.",
+      ),
+      grid(
+        [100, 500, 1000].map((coins) => {
+          const stars = (S.starRate * coins) / 100;
+          return btn(stack(title(vc(coins)), stars + " ⭐"), () =>
+            confirmAction(
+              "Buy " + coins + " VC",
+              stack(
+                row("Pay with Telegram Stars", stars + " ⭐"),
+                row("Credit to", U.id),
+                small(
+                  "One-time purchase. Confirm in Telegram to pay. Credits appear after Telegram verifies your payment.",
+                ),
+              ),
+              () => api({ op: "invoice", rate: S.starRate, coins }),
+            ),
+          );
+        }),
+        3,
+      ),
+    ),
+  );
+}
 function wallet() {
   const h = U.history,
     plus = h.filter((x) => x.amount > 0),
@@ -1266,6 +1324,7 @@ function wallet() {
     );
   return (
     row(title(vc(U.balance)), link("Transfer", "gift", "primary")) +
+    buyStars() +
     stats({
       "Lifetime credits": sum(plus),
       "Spent & sent": -sum(h.filter((x) => x.amount < 0)),
@@ -2366,6 +2425,7 @@ const adminSections = {
   owner: [
     "Clones",
     "Economy",
+    "Stars",
     "Plants",
     "Codes",
     "Bundles",
@@ -2653,6 +2713,53 @@ function adminView() {
           "event",
         ),
       ) + events(),
+    Stars: () =>
+      stack(
+        panel(
+          af(
+            [
+              [
+                "rate",
+                "Stars per 100 VC · 0 pauses sales",
+                "number",
+                S.starRate,
+              ],
+            ],
+            "stars",
+          ),
+        ),
+        title("Payment exceptions"),
+        A.exceptions.length
+          ? stack(
+              ...A.exceptions.map((x) =>
+                panel(
+                  esc(x.user) + " · " + esc(x.charge) + " · " + esc(x.reason),
+                ),
+              ),
+            )
+          : empty("No exceptions"),
+        title("Star purchases"),
+        A.payments.length
+          ? stack(
+              ...A.payments
+                .slice()
+                .reverse()
+                .map((x) =>
+                  panel(
+                    stack(
+                      row(x.user, time(x.paid)),
+                      x.stars +
+                        " ⭐ · " +
+                        x.coins +
+                        " VC · " +
+                        (x.refunded ? "Refunded" : "Paid"),
+                      small(esc(x.charge)),
+                    ),
+                  ),
+                ),
+            )
+          : empty("No Star payments yet"),
+      ),
     Economy: () =>
       panel(
         af(

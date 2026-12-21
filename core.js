@@ -132,6 +132,9 @@ export function storage(path) {
         s.config = { ...defaults, ...s.config };
         s.gifts ??= [];
         s.bundles ??= [];
+        s.starRate ??= s.isClone ? 0 : 20;
+        s.payments ??= {};
+        s.paymentExceptions ??= [];
         s.broadcasts ??= [];
         s.clones ??= [];
         const result = fn(s, db);
@@ -214,7 +217,10 @@ function notify(u, text, t, kind = "Activity") {
   if (u && !u.prefs["mute" + kind]) u.inbox.unshift({ text, t, kind });
 }
 function ledger(u, amount, reason, t, kind = "Reward", meta = {}) {
-  check(!u.frozen, "Wallet frozen. Please contact support.");
+  check(
+    !u.frozen || kind === "Stars" || kind === "Stars refund",
+    "Wallet frozen. Please contact support.",
+  );
   check(
     Number.isSafeInteger(amount) && u.balance + amount >= 0,
     "Insufficient Vault Coins.",
@@ -1355,6 +1361,7 @@ function admin(s, db, u, users, perms, a, t) {
     grant: "owner",
     assign: "owner",
     config: "owner",
+    stars: "owner",
     seed: "owner",
     code: "owner",
     bundle: "owner",
@@ -1587,6 +1594,9 @@ function admin(s, db, u, users, perms, a, t) {
       notify(v, "Support · " + ticket.status + " · " + a.text, t);
       break;
     }
+    case "stars":
+      s.starRate = num(a.rate, 0, 1000);
+      break;
     case "config":
       for (const f of Object.keys(defaults)) s.config[f] = num(a[f], 1);
       check(s.config.boxMax >= s.config.boxMin);
@@ -2008,6 +2018,17 @@ export function snapshot(s, key, owner, t = Date.now()) {
           remaining: queue?.length || 0,
         })),
         codes: s.codes,
+        payments: Object.values(s.payments)
+          .filter((x) => x.charge)
+          .map(({ user, stars, coins, paid, refunded, charge }) => ({
+            user,
+            stars,
+            coins,
+            paid,
+            refunded,
+            charge,
+          })),
+        exceptions: s.paymentExceptions,
         roles: s.roles,
         maintenance: s.maintenance,
         windowStart: s.windowStart,
@@ -2076,6 +2097,7 @@ export function snapshot(s, key, owner, t = Date.now()) {
     now: t,
     u: { ...u, badges: achievements(u) },
     admin,
+    starRate: s.starRate,
     config: s.config,
     products,
     board,
@@ -2188,4 +2210,143 @@ export function tick(s, t = Date.now()) {
         b.status = "Sending";
       } else b.status = "Delivered";
     }
+}
+
+// Only the Telegram update worker settles charges. HTTP clients request quotes only.
+function available(s, u, t) {
+  return (
+    u?.joined &&
+    !u.banned &&
+    !u.frozen &&
+    !(u.restricted > t) &&
+    !maintenance(s, t) &&
+    s.starRate > 0
+  );
+}
+export function starQuote(s, key, a, t = Date.now()) {
+  const u = s.users[key];
+  check(available(s, u, t), "Star purchases unavailable. Contact /paysupport.");
+  check(
+    [100, 500, 1000].includes(a.coins) && a.rate === s.starRate,
+    "Price changed. Reopen your wallet.",
+  );
+  const stars = (a.coins / 100) * s.starRate;
+  for (const [k, p] of Object.entries(s.payments)) {
+    if (!p.charge && !p.approved && p.expires < t) delete s.payments[k];
+    else if (p.user === u.id && p.created > t - 3000)
+      check(false, "Please wait a few seconds.");
+  }
+  const payload = randomUUID();
+  s.payments[payload] = {
+    user: u.id,
+    coins: a.coins,
+    stars,
+    created: t,
+    expires: t + 900000,
+  };
+  return {
+    title: "VaultX · " + a.coins + " VC",
+    description:
+      "Credit " +
+      a.coins +
+      " virtual Vault Coins to " +
+      u.id +
+      ". No cash value or withdrawals. Help: /paysupport",
+    payload,
+    currency: "XTR",
+    provider_token: "",
+    prices: [{ label: a.coins + " Vault Coins", amount: stars }],
+  };
+}
+function matches(p, u, data) {
+  return (
+    p &&
+    u &&
+    u.id === p.user &&
+    data.currency === "XTR" &&
+    p.stars === data.total_amount
+  );
+}
+export function precheckout(s, q, t = Date.now()) {
+  const u = s.users[String(q.from.id)],
+    p = s.payments[q.invoice_payload];
+  if (
+    !available(s, u, t) ||
+    !matches(p, u, q) ||
+    p.charge ||
+    p.expires <= t ||
+    p.stars !== (p.coins / 100) * s.starRate ||
+    (p.approved && p.approved !== q.id)
+  )
+    return false;
+  p.approved = q.id;
+  return true;
+}
+export function settleStars(s, m, t = Date.now()) {
+  const refund = !!m.refunded_payment,
+    data = m.refunded_payment || m.successful_payment;
+  const charge = data.telegram_payment_charge_id,
+    p = s.payments[data.invoice_payload],
+    u = s.users[String(m.chat.id)];
+  const existing = Object.values(s.payments).find((x) => x.charge === charge);
+  if (
+    !charge ||
+    !matches(p, u, data) ||
+    !p.approved ||
+    (existing && existing !== p) ||
+    (p.charge && p.charge !== charge) ||
+    (refund && !existing)
+  ) {
+    if (!s.paymentExceptions.some((x) => x.charge === charge))
+      s.paymentExceptions.push({
+        charge,
+        t,
+        user: u?.id,
+        reason: "Unmatched Telegram charge — review in BotFather",
+      });
+    return;
+  }
+  if (refund) {
+    if (p.refunded) return;
+    p.refunded = t;
+    const debit = Math.min(u.balance, p.coins);
+    ledger(
+      u,
+      -debit,
+      "Telegram Stars refund · " + p.stars + " ⭐",
+      t,
+      "Stars refund",
+    );
+    if (debit < p.coins) {
+      u.frozen = true;
+      s.paymentExceptions.push({
+        charge,
+        t,
+        user: u.id,
+        reason: "Refund shortfall · " + (p.coins - debit) + " VC",
+      });
+    }
+  } else {
+    if (existing) return;
+    p.charge = charge;
+    p.paid = t;
+    const tx = ledger(
+      u,
+      p.coins,
+      "Telegram Stars · " + p.stars + " ⭐",
+      t,
+      "Stars",
+      { stars: p.stars },
+    );
+    p.receipt = tx.id;
+  }
+  u.rev++;
+  return refund
+    ? "Stars refund recorded · /paysupport"
+    : "✅ " +
+        p.coins +
+        " VC credited · Balance " +
+        u.balance +
+        " VC · Receipt " +
+        p.receipt;
 }

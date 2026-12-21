@@ -8,6 +8,7 @@ import {
   tick,
   maintenance,
   storage,
+  starQuote,
   action,
   snapshot,
   account,
@@ -18,7 +19,13 @@ import {
   day,
   date,
 } from "./core.js";
-import { startBot, member, deliver, lastPoll } from "./telegram.js";
+import {
+  invoiceLink,
+  startBot,
+  member,
+  deliver,
+  lastPoll,
+} from "./telegram.js";
 process.umask(0o077);
 const preview = process.argv.includes("--preview"),
   {
@@ -207,6 +214,13 @@ export const server = createServer(async (req, res) => {
           await member(key, channel),
           "Join " + channel + " and try again.",
         );
+    }
+    if (a.op === "invoice") {
+      check(!preview, "Open the live Telegram bot to use Stars.");
+      const quote = store.run((s) => starQuote(s, key, a));
+      const invoice = await invoiceLink(quote);
+      res.setHeader("Content-Type", "application/json");
+      return res.end(JSON.stringify({ invoice }));
     }
     if (!preview && a.data) {
       store.run((s) => {
