@@ -135,6 +135,37 @@ try {
   });
   await new Promise((r) => setImmediate(r));
   assert.equal((await (await post(78905643)).json()).u.balance, 525);
+  let update_id = 5;
+  async function chat(text, id = 78905643) {
+    deliver({
+      update_id: update_id++,
+      message: {
+        chat: { id, type: "private" },
+        text,
+        from: { first_name: "Member", id },
+      },
+    });
+    await new Promise((r) => setImmediate(r));
+    return calls.findLast((c) => c.method === "sendMessage").body;
+  }
+  const menu = (await chat("/start")).reply_markup.keyboard;
+  assert.equal(menu[0][0].text, "Buy Files");
+  assert.equal(menu[0][0].style, "success");
+  assert.equal(menu[1][0].style, "primary");
+  assert.ok(menu.flat().some((b) => b.web_app?.url.includes("page=home")));
+  assert.match((await chat("My Wallet")).text, /525 Vault Coins/);
+  assert.match((await chat("Buy Files")).text, /Choose a file/);
+  assert.equal(
+    (await chat("/sell")).reply_markup.inline_keyboard.at(-1)[0].style,
+    "danger",
+  );
+  assert.match((await chat("/admin")).text, /Admin access required/);
+  assert.equal(
+    (await chat("/admin", key)).reply_markup.inline_keyboard[0][0]
+      .callback_data,
+    "queue",
+  );
+  console.log("Native keyboard, wallet, shop and review access passed");
   console.log("Star invoice and delivery passed");
   console.log(
     "Telegram contract passed · onboarding, channel, signed identity, role check and document send",

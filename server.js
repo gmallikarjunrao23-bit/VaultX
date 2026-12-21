@@ -22,6 +22,7 @@ import {
 import {
   invoiceLink,
   startBot,
+  fileNotice,
   member,
   deliver,
   lastPoll,
@@ -272,6 +273,14 @@ export const server = createServer(async (req, res) => {
         message,
       };
     });
+    if (!preview && (a.op === "moderate" || (a.op === "submit" && !a.draft)))
+      fileNotice(
+        store,
+        owner,
+        out.u.id,
+        a.op,
+        a.id || out.message.split(" · ")[1],
+      );
     if (!preview && a.op === "checkout") {
       let failed = false;
       for (const productId of a.ids.slice(0, 5)) {

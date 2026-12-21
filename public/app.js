@@ -130,7 +130,7 @@ function confirmAction(name, html, fn, missing = 0) {
         (missing ? esc(shortage(missing)) : "") +
         "</div>",
       row(
-        btn("Cancel", () => dlg.close()),
+        btn("Cancel", () => dlg.close(), "danger"),
         missing && S.starRate && !S.preview ? link("⭐ Buy VC", "wallet") : "",
         missing
           ? link(
@@ -207,7 +207,16 @@ async function api(body = {}, next) {
     dlg.close();
     if (next) go(next);
     else render();
-    if (S.message) toast(S.message);
+    if (S.message)
+      toast(
+        body.op === "submit"
+          ? body.draft
+            ? "Draft saved"
+            : "Sent to admin for approval"
+          : body.op === "moderate" && body.status === "Published"
+            ? "File approved and seller paid"
+            : S.message,
+      );
   } catch (e) {
     toast(e.message);
     if (dlg.open) {
@@ -243,35 +252,35 @@ async function api(body = {}, next) {
 const act = (label, op, extra = {}, css = "", next) =>
   btn(label, () => api({ op, ...extra }, next), css);
 const menus = {
-  home: ["Dashboard", "layout-dashboard"],
-  market: ["Marketplace", "shopping-bag"],
+  home: ["Home", "layout-dashboard"],
+  market: ["Buy Files", "shopping-bag"],
   farm: ["My Farm", "sprout"],
   wallet: ["My Wallet", "wallet"],
-  library: ["My Library", "library-big"],
+  library: ["My Files", "library-big"],
   wish: ["Wishlist", "heart"],
-  daily: ["Daily Rewards", "calendar-check"],
-  missions: ["Mission Centre", "target"],
+  daily: ["Daily Bonus", "calendar-check"],
+  missions: ["Tasks", "target"],
   spin: ["Lucky Spin", "aperture"],
   box: ["Mystery Box", "gift"],
   refer: ["Refer & Earn", "users"],
   leaders: ["Leaderboard", "trophy"],
-  teams: ["Team Centre", "users-round"],
-  seller: ["Seller Hub", "store"],
-  more: ["More Features", "grid-2x2"],
+  teams: ["Teams", "users-round"],
+  seller: ["My Selling History", "store"],
+  more: ["More", "grid-2x2"],
   settings: ["Settings", "settings"],
   support: ["Support", "headphones"],
   profile: ["My Profile", "user"],
-  sell: ["Sell Files", "upload"],
+  sell: ["Sell Your File", "upload"],
   premium: ["Premium", "crown"],
-  gift: ["Gift Centre", "gift"],
+  gift: ["Gifts", "gift"],
   redeem: ["Redeem Code", "ticket"],
-  requests: ["Request Board", "messages-square"],
+  requests: ["File Requests", "messages-square"],
   cart: ["Shopping Cart", "shopping-cart"],
   notifications: ["Notifications", "bell"],
-  product: ["Product details", "package"],
+  product: ["File details", "package"],
   clone: ["Clone Bot", "bot"],
-  admin: ["Control centre", "shield"],
-  store: ["Storefront", "store"],
+  admin: ["Admin", "shield"],
+  store: ["My Store", "store"],
   member: ["Member profile", "user"],
 };
 const tr = {
@@ -333,11 +342,9 @@ function render() {
   }
   let side =
     (S.branding ? "<div class=logo>" + esc(S.branding.name) + "</div>" : logo) +
-    ["home", "market", "farm", "wallet", "library", "wish"].map(nav).join("") +
-    "<h5>Earn & play</h5>" +
-    ["daily", "missions", "spin", "box", "refer"].map(nav).join("") +
-    "<h5>Community</h5>" +
-    ["leaders", "teams", "seller", "more"].map(nav).join("") +
+    ["home", "market", "library", "wish", "sell", "seller"].map(nav).join("") +
+    "<h5>Coins & rewards</h5>" +
+    ["wallet", "daily", "farm", "more"].map(nav).join("") +
     "<footer>" +
     nav("settings") +
     nav("support") +
@@ -500,7 +507,10 @@ function dashboard() {
     "!</b></h1><p>" +
     esc(S.greeting || "Discover • Earn • Grow • Trade") +
     "</p>" +
-    link("Explore Marketplace " + icon("arrow-right"), "market", "primary") +
+    row(
+      link("Buy Files", "market", "primary"),
+      link("Sell Your File", "sell", "sky"),
+    ) +
     "</div>";
   const active = U.farm.length,
     ready = S.missions.filter((m) => !m.claimed && m.progress >= m.goal).length;
@@ -536,7 +546,7 @@ function dashboard() {
       btn(icon("sliders-horizontal", 16) + " Customize", shortcuts, "text"),
     ) +
     group(
-      "Featured products",
+      "Featured files",
       cards(
         publicProducts()
           .filter((p) => p.featured)
@@ -556,15 +566,14 @@ function dashboard() {
         ),
         panel(
           row(
-            "Library · " +
+            "My Files · " +
               U.library.filter((l) => !l.refunded).length +
               " items",
-            link("Open library", "library", "text accent"),
+            link("Open My Files", "library", "text accent"),
           ),
         ),
       ]),
     ) +
-    recap() +
     events()
   );
 }
@@ -586,7 +595,7 @@ function recap() {
       "Your month · " + month,
       stats({
         "Season XP": S.season,
-        "Active ledger days": new Set(entries.map((h) => date(h.t))).size,
+        "Days active": new Set(entries.map((h) => date(h.t))).size,
         Harvests: entries.filter((h) => h.plant).length,
         Orders: entries.filter((h) => h.kind === "Order").length,
       }) +
@@ -596,7 +605,7 @@ function recap() {
     ) +
     (best
       ? group(
-          "Product of the week",
+          "File of the week",
           row(
             link(esc(best.name), "product", "", best.id),
             link(
@@ -653,7 +662,7 @@ function cards(list) {
     4,
   );
 }
-function form(fields, submit, fn) {
+function form(fields, submit, fn, fold) {
   const html = fields
     .map(([key, name, type = "text", v = "", optional = false]) => {
       let attr = ' name="' + key + '" ' + (optional ? "" : "required") + " ";
@@ -663,6 +672,7 @@ function form(fields, submit, fn) {
           ? Object.entries(type)
           : null;
       return (
+        (key === fold ? "<details><summary>More options</summary>" : "") +
         "<label>" +
         esc(name) +
         (options
@@ -704,6 +714,7 @@ function form(fields, submit, fn) {
   return (
     "<form>" +
     html +
+    (fold ? "</details>" : "") +
     '<button class="primary" type="submit">' +
     esc(submit) +
     '</button><span hidden data-form="' +
@@ -756,7 +767,7 @@ document.addEventListener("submit", (e) => {
 function comparison() {
   const selection = publicProducts().filter((p) => compare.has(p.id));
   modal(
-    "Product comparison",
+    "Compare files",
     stack(
       ...selection.map((p) =>
         panel(
@@ -828,8 +839,7 @@ function market() {
         [
           ["q", "Search", "search", f.q, true],
           ["category", "Category", ["", ...S.categories], f.category, true],
-          ["max", "Max VC", "number", f.max, true],
-          ["rating", "Min ★", ["", 1, 2, 3, 4, 5], f.rating, true],
+
           [
             "sort",
             "Show",
@@ -847,18 +857,21 @@ function market() {
             ],
             f.sort,
           ],
+          ["max", "Max price (VC)", "number", f.max, true],
+          ["rating", "Minimum rating", ["", 1, 2, 3, 4, 5], f.rating, true],
         ],
         "Search",
         (a) => {
           filters = a;
           render();
         },
+        f.max || f.rating ? undefined : "max",
       ),
       "filters",
     ) +
     (S.bundles.length && !f.q && !f.category
       ? group(
-          "Product bundles",
+          "File packs",
           grid(
             S.bundles.map((b) =>
               panel(
@@ -920,7 +933,7 @@ function checkout(list, coupon, bundle) {
             ),
       total > U.balance
         ? ""
-        : small("Confirm to deduct VC and add these files to your library."),
+        : small("Confirm to pay and save your purchase in My Files."),
     ),
     () =>
       api(
@@ -994,7 +1007,7 @@ function productPage() {
             : "",
           esc(p.notes),
           owned(p)
-            ? link("Open library", "library", "primary")
+            ? link("Open My Files", "library", "primary")
             : p.seller === U.id
               ? link("Manage listing", "seller")
               : stack(
@@ -1326,7 +1339,7 @@ function wallet() {
     row(title(vc(U.balance)), link("Transfer", "gift", "primary")) +
     buyStars() +
     stats({
-      "Lifetime credits": sum(plus),
+      "Coins received": sum(plus),
       "Spent & sent": -sum(h.filter((x) => x.amount < 0)),
       Today: days.at(-1),
       "This month": sum(
@@ -1335,13 +1348,14 @@ function wallet() {
     }) +
     panel(
       stack(
-        "Credits · past seven days",
+        "Coins received this week",
         chart(days),
         U.goal
           ? stack("Savings goal · " + U.goal + " VC", pct(U.balance, U.goal))
           : link("Set a savings goal", "profile"),
       ),
     ) +
+    recap() +
     group(
       "Transactions",
       form(
@@ -1545,55 +1559,73 @@ function referrals() {
 }
 function sell(p = {}) {
   return panel(
-    form(
-      [
-        ["category", "Category", S.categories, p.category],
-        ["name", "Product name", "text", p.name],
-        ["description", "Description", "area", p.description],
+    '<div class="sellNote"><strong>How it works</strong><p>Send your file for review. If an admin approves it, your file goes on sale and you get your reward once.</p></div>' +
+      form(
         [
-          "file",
-          "File up to 5 MB · source, text or image " + (p.file || ""),
-          "file",
-          "",
-          !!p.file,
+          [
+            "file",
+            p.file
+              ? "Replace " + p.file + " (optional)"
+              : "Choose a file · up to 5 MB (text, code or image)",
+            "file",
+            "",
+            !!p.file,
+          ],
+          ["name", "File name", "text", p.name],
+          ["category", "Category", S.categories, p.category],
+          ["description", "What does it do?", "area", p.description],
+          ["price", "Buyer pays (VC)", "number", p.price ?? 0],
+          ["ask", "Coins you want for this file (VC)", "number", p.ask ?? 0],
+          [
+            "license",
+            "How buyers can use it",
+            "area",
+            p.license || "Personal use only. No resale.",
+          ],
+          ["rights", "I have permission to sell this file", "check"],
+          ["draft", "Save as a draft instead", "check"],
+          ["preview", "Preview image", "file", "", true],
+          ["demo", "Demo link (HTTPS)", "url", p.demo, true],
+          ["version", "Version", "text", p.version || "1.0"],
+          [
+            "compat",
+            "What buyers need",
+            "text",
+            p.compat || "See file description",
+          ],
         ],
-        ["preview", "Preview image", "file", "", true],
-        ["demo", "Demo link (HTTPS)", "url", p.demo, true],
-        ["version", "Version", "text", p.version || "1.0"],
-        ["compat", "Compatibility", "text", p.compat],
-        ["license", "Usage license", "area", p.license],
-        ["price", "List price (VC)", "number", p.price ?? 0],
-        ["ask", "One-time seller reward (VC)", "number", p.ask ?? 0],
-        ["rights", "I own or have permission to distribute this file", "check"],
-        ["draft", "Keep as draft", "check"],
-      ],
-      "Review submission",
-      (a) =>
-        confirmAction(
-          a.name,
-          stack(
-            picture(a.preview || p.preview),
-            esc(a.description),
-            esc(a.file || p.file),
-            esc(a.category) + " · v" + esc(a.version),
-            esc(a.compat),
-            esc(a.license),
-            "Price " + a.price + " VC · Reward " + a.ask + " VC",
-            a.draft ? "Draft" : "Submit for review",
+        "Check details",
+        (a) =>
+          confirmAction(
+            a.name,
+            stack(
+              picture(a.preview || p.preview),
+              esc(a.description),
+              esc(a.file || p.file),
+              esc(a.category) + " · v" + esc(a.version),
+              esc(a.compat),
+              esc(a.license),
+              "Buyer pays " +
+                a.price +
+                " VC · You get " +
+                a.ask +
+                " VC once if approved",
+              a.draft ? "Draft" : "Send to admin for approval",
+            ),
+            () => api({ op: "submit", ...a, id: p.id }, "seller"),
           ),
-          () => api({ op: "submit", ...a, id: p.id }, "seller"),
-        ),
-    ),
+        "preview",
+      ),
   );
 }
 function seller() {
   const ps = P.filter((p) => p.seller === U.id);
   return (
     row(
-      link("Submit a product", "sell", "primary"),
+      link("Sell Your File", "sell", "primary"),
       btn("Edit store", () =>
         modal(
-          "Storefront",
+          "My Store",
           form(
             [
               ["name", "Name", "text", U.store.name || U.name],
@@ -1607,10 +1639,10 @@ function seller() {
       ),
     ) +
     stats({
-      Products: ps.length,
+      Files: ps.length,
       Followers: ps[0]?.followers || 0,
       Sales: ps.reduce((n, p) => n + p.sales, 0),
-      "Approved VC": sum(U.history.filter((h) => h.kind === "Seller")),
+      "Coins earned": sum(U.history.filter((h) => h.kind === "Seller")),
     }) +
     stack(
       ...S.inquiries.map((x) =>
@@ -1631,7 +1663,19 @@ function seller() {
             panel(
               stack(
                 title(esc(p.name)),
-                small(p.id + " · " + p.status + " · " + p.ask + " VC"),
+                small(
+                  p.id +
+                    " · " +
+                    ({
+                      Pending: "Waiting for approval",
+                      Published: "Approved and paid",
+                      Rejected: "Rejected",
+                      "Changes Required": "Please edit your file",
+                    }[p.status] || p.status) +
+                    " · " +
+                    p.ask +
+                    " VC",
+                ),
                 esc(p.reason),
                 p.insights
                   ? panel(
@@ -1654,11 +1698,9 @@ function seller() {
                     )
                   : "",
                 ["Draft", "Changes Required", "Rejected"].includes(p.status)
-                  ? btn("Edit & resubmit", () =>
-                      modal("Edit submission", sell(p)),
-                    )
+                  ? btn("Edit & resubmit", () => modal("Edit file", sell(p)))
                   : p.status === "Published"
-                    ? link("View listing", "product", "", p.id)
+                    ? link("View file", "product", "", p.id)
                     : p.status !== "Archived"
                       ? act("Withdraw", "withdraw", { id: p.id })
                       : "",
@@ -1685,7 +1727,7 @@ function seller() {
             ),
           ),
         )
-      : empty("No submissions yet"))
+      : empty("You haven’t sent any files yet."))
   );
 }
 function newTicket(receipt) {
@@ -1701,7 +1743,7 @@ function newTicket(receipt) {
             : [
                 "Account",
                 "Account deletion",
-                "Marketplace",
+                "Buy Files",
                 "Unauthorized content",
                 "Seller appeal",
                 "Bug",
@@ -2306,7 +2348,7 @@ const pages = {
           : "",
         '<a href="https://t.me/DEVILHASHJ" target="_blank">Message owner ↗</a>',
         esc(S.faq),
-        "Where are my files? Open My Library to download again or request a refund.",
+        "Where are my files? Open My Files to download again or request a refund.",
         "When do daily rewards reset? Midnight UTC.",
         btn("Create ticket", () => newTicket(), "primary"),
       ),
@@ -2397,7 +2439,7 @@ const pages = {
       3,
     ) +
     (!S.branding ? link("Clone Bot", "clone") : "") +
-    (S.admin ? link("Administration", "admin") : "") +
+    (S.admin ? link("Admin", "admin") : "") +
     events(),
 };
 route();
@@ -2541,7 +2583,9 @@ function adminView() {
                 "badge",
                 { id: v.id },
               ),
-              btn("Export ledger", () => saveFile(v.id + ".json", v.history)),
+              btn("Download payments", () =>
+                saveFile(v.id + ".json", v.history),
+              ),
             )
           : "",
         !v.role
@@ -2602,22 +2646,71 @@ function adminView() {
                 esc(p.category) + " · " + esc(p.license),
                 esc(p.sellerName) + " · " + p.ask + " VC · " + esc(p.version),
                 download(p.id),
-                af(
-                  [
-                    [
-                      "status",
-                      "Decision",
-                      [
-                        "Under Review",
-                        "Changes Required",
-                        "Rejected",
-                        "Published",
-                      ],
-                    ],
-                    ["reason", "Notes / proposed changes", "area"],
-                  ],
-                  "moderate",
-                  { id: p.id, ask: p.ask, updated: p.updated },
+                "Buyer pays " +
+                  p.price +
+                  " VC · Seller gets " +
+                  p.ask +
+                  " VC once",
+                btn(
+                  "Approve and pay " + p.ask + " VC",
+                  () =>
+                    confirmAction(
+                      "Approve this file?",
+                      stack(
+                        esc(p.name),
+                        "List it for " +
+                          p.price +
+                          " VC and pay " +
+                          esc(p.sellerName) +
+                          " " +
+                          p.ask +
+                          " VC once.",
+                      ),
+                      () =>
+                        api({
+                          op: "moderate",
+                          id: p.id,
+                          updated: p.updated,
+                          ask: p.ask,
+                          status: "Published",
+                          reason: "Approved",
+                          confirm: true,
+                        }),
+                    ),
+                  "primary",
+                ),
+                btn(
+                  "Reject or ask for changes",
+                  () =>
+                    modal(
+                      "Message the seller",
+                      form(
+                        [
+                          [
+                            "status",
+                            "Decision",
+                            {
+                              "Changes Required": "Ask for changes",
+                              Rejected: "Reject",
+                              "Under Review": "Still checking",
+                            },
+                          ],
+                          ["reason", "Reason", "area"],
+                        ],
+                        "Review decision",
+                        (a) =>
+                          confirmAction(esc(a.status), esc(a.reason), () =>
+                            api({
+                              op: "moderate",
+                              id: p.id,
+                              updated: p.updated,
+                              ...a,
+                              confirm: true,
+                            }),
+                          ),
+                      ),
+                    ),
+                  "danger",
                 ),
               ),
             ),
@@ -3107,9 +3200,9 @@ function clones(admin) {
         )
       : panel(
           stack(
-            title("Branded bot registration"),
+            title("Get your own bot"),
             small(
-              "Elite members can request a private instance with the VaultX Studio starter catalog. An operator verifies ownership and provisions hosting separately. Never paste tokens here.",
+              "Elite members can request their own bot with starter files. An admin will check ownership and set it up. Never share your bot token here.",
             ),
             S.tier === "Elite"
               ? form(

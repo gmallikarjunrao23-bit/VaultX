@@ -1,3 +1,9 @@
+import { native, commands, notifyFile } from "./native.js";
+export function fileNotice(store, owner, user, op, id) {
+  return notifyFile(store, api, owner, user, op, id).catch(() =>
+    console.error("File notification failed"),
+  );
+}
 import {
   account,
   precheckout,
@@ -50,9 +56,15 @@ const labels = {
   te: "మార్కెట్|ఫైళ్లు అమ్మండి|నా తోట|నా వాలెట్|రోజువారీ బహుమతులు|మిస్టరీ బాక్స్|మిషన్లు|లక్కీ స్పిన్|ఆహ్వానించండి|కోడ్|నా లైబ్రరీ|కోరికలు|విక్రేత కేంద్రం|నా ప్రొఫైల్|ర్యాంకులు|జట్లు|ప్రీమియం|బహుమతులు|క్లోన్ బాట్|మరిన్ని|సహాయం|సెట్టింగులు",
   hi: "बाज़ार|फ़ाइल बेचें|मेरा खेत|वॉलेट|दैनिक इनाम|मिस्ट्री बॉक्स|मिशन|लकी स्पिन|आमंत्रण|कोड|लाइब्रेरी|पसंद|विक्रेता केंद्र|प्रोफ़ाइल|रैंकिंग|टीम|प्रीमियम|उपहार|क्लोन बॉट|और विकल्प|सहायता|सेटिंग्स",
 };
-const emoji =
-  "🛍 📤 🌱 💰 🎁 🎲 🎯 🎡 👥 🎟 📦 ❤️ 🏪 📊 🏆 🤝 👑 🎁 🤖 🚀 🛟 ⚙️".split(" ");
-const cb = (text, callback_data) => ({ text, callback_data });
+const cb = (text, callback_data) => ({
+  text,
+  callback_data,
+  style: callback_data.startsWith("accept:")
+    ? "success"
+    : text === "Back"
+      ? "danger"
+      : "primary",
+});
 const web = (text, path) => ({
   text,
   web_app: { url: APP_URL.replace(/\/$/, "") + path },
@@ -68,6 +80,9 @@ export async function startBot(store, owner, branding, settings) {
     recent = new Map();
   if (branding && me.username.toLowerCase() !== branding.bot)
     throw Error("Clone identity does not match the approved bot");
+  api("setMyCommands", { commands }).catch(() =>
+    console.error("Could not set bot commands"),
+  );
   const brand = esc(branding?.name || "VaultX");
   async function handle(update) {
     if (update.pre_checkout_query) {
@@ -108,8 +123,11 @@ export async function startBot(store, owner, branding, settings) {
       await api("answerCallbackQuery", { callback_query_id: q.id }).catch(
         () => {},
       );
-    if (Date.now() - (recent.get(key) || 0) < 500) return;
-    recent.set(key, Date.now());
+    if (q && String(q.from.id) !== key) return;
+    const now = Date.now(),
+      hits = (recent.get(key) || []).filter((t) => now - t < 3000);
+    if (hits.length >= 12) return;
+    recent.set(key, [...hits, now]);
     const send = (text, rows = []) =>
       api(q ? "editMessageText" : "sendMessage", {
         chat_id: key,
@@ -118,7 +136,7 @@ export async function startBot(store, owner, branding, settings) {
         parse_mode: "HTML",
         reply_markup: { inline_keyboard: rows },
       });
-    const [cmd, ref] = m.text?.split(" ") || [];
+    const [cmd, ref] = (q ? undefined : m.text)?.split(" ") || [];
     const [op, arg] = q?.data.split(":") || [];
     const u = store.run((s) => {
       let v = account(s, key, m.from.first_name, cmd === "/start" ? ref : null);
@@ -257,77 +275,48 @@ export async function startBot(store, owner, branding, settings) {
           ],
         );
       }
-      if (cmd === "/buy")
-        return send(
-          "⭐ Buy Vault Coins · " +
-            (state.starRate
-              ? state.starRate + " Stars per 100 VC"
-              : "Sales paused"),
-          [[web("My Wallet", "/?page=wallet")]],
-        );
-      if (cmd === "/admin")
-        return send(
-          state.admin ? "VaultX • Administration" : "Access denied",
-          state.admin ? [[web("Control centre", "/admin")]] : [],
-        );
-      const v = state.u,
-        names = labels[v.lang].split("|"),
-        rows = [[web("⚡ VaultX", "/")]];
-      for (let i = 0; i < sections.length; i += 2)
-        rows.push(
-          sections
-            .slice(i, i + 2)
-            .map((x, j) =>
-              web(emoji[i + j] + " " + names[i + j], "/?page=" + x),
-            ),
-        );
-      if (branding)
-        for (const row of rows) {
-          const i = row.findIndex((x) => x.web_app?.url.endsWith("page=clone"));
-          if (i >= 0) row.splice(i, 1);
-        }
-      rows.push(
-        [
-          cb("Check in", "daily:" + v.rev),
-          cb("Harvest all", "harvest:" + v.rev),
-        ],
-        [cb("Free spin", "spin:" + v.rev), cb("Open box", "box:" + v.rev)],
-      );
-      return send(
-        "<b>" +
-          brand +
-          "</b> · " +
-          { en: "Welcome", te: "స్వాగతం", hi: "स्वागत है" }[v.lang] +
-          ", " +
-          esc(v.name) +
-          "\n<blockquote>" +
-          v.id +
-          " · " +
-          state.tier +
-          " · " +
-          v.balance +
-          " VC\nLevel " +
-          (1 + Math.floor(v.xp / 100)) +
-          " · " +
-          v.xp +
-          " XP · 🔥 " +
-          v.streak +
-          "\n🌱 " +
-          v.farm.length +
-          "/" +
-          state.slots +
-          " · 📦 " +
-          v.library.filter((x) => !x.refunded).length +
-          "</blockquote>" +
-          esc(note) +
-          "\n" +
-          (branding?.support || "@DEVILHASHJ"),
-        rows,
-      );
+      return await native({
+        store,
+        key,
+        owner,
+        api,
+        deliver,
+        send,
+        cmd,
+        op,
+        arg,
+        q,
+        m,
+        state,
+        note,
+        me,
+        brand,
+        branding,
+        translate: (p, name) => {
+          const i = sections.indexOf(p);
+          return state.u.lang === "en" || i < 0
+            ? name
+            : labels[state.u.lang].split("|")[i] || name;
+        },
+      });
     } catch (e) {
+      if (op === "submitFile" && /^[a-f0-9]{8}$/.test(arg))
+        return send(
+          e instanceof Invalid ? esc(e.message) : "Upload failed. Try again.",
+          [
+            [
+              cb("Try again", q.data),
+              { text: "Cancel", callback_data: "home", style: "danger" },
+            ],
+          ],
+        );
       if (e instanceof Invalid)
         return send(esc(e.message), [[cb("Home", "home")]]);
-      throw e;
+      console.error("Bot action failed", update.update_id);
+      return send(
+        "Could not finish this step. Check My Files or My Selling History before trying again.",
+        [[cb("Main Menu", "home")]],
+      );
     }
   }
   async function poll() {

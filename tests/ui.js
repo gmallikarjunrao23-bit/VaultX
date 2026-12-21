@@ -79,6 +79,24 @@ try {
     if (await p.evaluate(() => document.body.scrollWidth > 390))
       errors.push(k + " overflow");
   }
+  await p.goto(url + "/?page=sell");
+  await p.setInputFiles("input[name=file]", {
+    name: "notes.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("Class notes"),
+  });
+  await p.fill("input[name=name]", "Notes");
+  await p.fill("textarea[name=description]", "Class notes");
+  await p.fill("input[name=ask]", "19");
+  await p.fill("input[name=price]", "12");
+  await p.check("input[name=rights]");
+  await click("Check details");
+  await click("Confirm");
+  await p
+    .getByText(/Waiting for approval/)
+    .first()
+    .waitFor();
+  assert.equal(await p.evaluate(() => U.balance), 35);
   key = "1";
   await p.setViewportSize({ width: 1366, height: 868 });
   await p.goto(url + "/admin");
@@ -94,6 +112,16 @@ try {
   await p.locator("dialog form button").first().click();
   await click("Confirm");
   await p.waitForFunction(() => S.admin.audit.length === 1);
+  await click("Submissions");
+  await click("Approve and pay 19 VC");
+  await click("Confirm");
+  await p.waitForFunction(() =>
+    S.products.some((x) => x.name === "Notes" && x.status === "Published"),
+  );
+  assert.equal(
+    store.run((s) => s.users["2"].balance),
+    54,
+  );
   assert.deepEqual(errors, []);
   console.log(
     "Mobile navigation, claims, checkout, notes, admin sections and adjustment passed",

@@ -876,10 +876,12 @@ nav,
 }
 @media (max-width: 1110px) {
   aside {
+    visibility: hidden;
     transform: translateX(-100%);
     transition: 0.2s;
   }
   aside.open {
+    visibility: visible;
     transform: none;
   }
   .open + .shade {
@@ -1176,4 +1178,48 @@ html:not([lang="en"]) .nav {
 .light .feedback {
   color: #881530;
   background: #ffedf0;
+}
+.primary,
+.sky,
+.danger {
+  font-weight: 800;
+  min-height: 42px;
+  color: #061f1a;
+  background: #61df8b;
+}
+.sky {
+  background: #77d5e6;
+  color: #09252f;
+}
+.danger {
+  background: #ff9095;
+  color: #431017;
+}
+.hero .row {
+  justify-content: flex-start;
+  gap: 9px;
+}
+.sellNote {
+  margin-bottom: 20px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--subtle);
+  border-left: 3px solid #56cedc;
+}
+.sellNote p {
+  font-size: 14px;
+  line-height: 1.55;
+  margin: 6px 0 0;
+}
+form summary {
+  cursor: pointer;
+  color: var(--mint);
+  font-weight: 700;
+  padding: 10px 0;
+}
+form details label {
+  margin: 12px 0;
+}
+form details[open] {
+  flex-basis: 100%;
 }

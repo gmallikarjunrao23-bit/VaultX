@@ -520,3 +520,52 @@ test("Star checkout validates identity, currency, amount, expiry and duplicate d
     run((s) => starQuote(s, "2", { coins: 100, rate: 0 }, t + day)),
   );
 });
+test("chat review, approval, duplicate click and buyer delivery share the same database", async () => {
+  const { native } = await import("../native.js");
+  const { call, get, run } = fixture();
+  call("2", "submit", {
+    name: "Notes",
+    description: "Notes for class",
+    category: get().categories[0],
+    file: "notes.txt",
+    data: "YQ==",
+    version: "1",
+    compat: "any",
+    license: "MIT",
+    ask: 23,
+    price: 11,
+    rights: true,
+  });
+  const p = get().products.at(-1);
+  const notices = [],
+    files = [];
+  const chat = (key, data) =>
+    native({
+      store: { run },
+      key,
+      owner: "1",
+      api: async (method, msg) => notices.push(msg),
+      deliver: async (k, name) => files.push(name),
+      send: async (text, rows) => ({ text, rows }),
+      op: data.split(":")[0],
+      m: {},
+      state: get(key),
+      q: { data },
+      translate: (k, n) => n,
+    });
+  assert.equal(get().u.balance, 50);
+  await assert.rejects(chat("3", "item:" + p.id));
+  const review = await chat("1", "review:" + p.id);
+  const approval = await chat("1", review.rows[1][0].callback_data);
+  const publish = approval.rows[0][0].callback_data;
+  await assert.rejects(chat("2", publish));
+  await chat("1", publish);
+  await assert.rejects(chat("1", publish));
+  assert.equal(get().u.balance, 73);
+  assert.equal(notices[0].chat_id, "2");
+  const buy = (await chat("3", "item:" + p.id)).rows[0][0].callback_data;
+  await chat("3", buy);
+  await assert.rejects(chat("3", buy));
+  assert.deepEqual(files, ["notes.txt"]);
+  assert.equal(get("3").u.balance, 39);
+});
