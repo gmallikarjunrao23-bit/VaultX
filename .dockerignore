@@ -10,5 +10,5 @@ public/*
 !tests/
 !tests/*.js
 
-!artwork.png
+!artwork*.png
 !fonts/

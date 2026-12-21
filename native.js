@@ -52,20 +52,27 @@ const symbols = {
 };
 const labelFor = (p, label) => symbols[p] ? symbols[p] + " " + label : label;
 // Accept keyboards left open by older clients. Send only the new labels.
-const menu = [
+const previousMenu = [
   [["market","Buy files","success"], ["movies","Movies","success"]],
   [["library","My files"], ["myMovies","My movies"]],
   [["wallet","Credits"], ["daily","Daily bonus"]],
   [["sell","Sell a file"], ["seller","My sales"]],
   [["refer","Invite"], ["support","Help"]],
 ];
+const menu = [
+  [["market","Files","success"],["movies","Movies","success"]],
+  [["library","Library"],["wallet","Credits"]],
+  [["sell","Sell"],["more","More"]],
+];
+const icons = {market:"🗂",movies:"🎬",library:"📚",wallet:"💳",sell:"📤",more:"☰"};
+const menuLabel = (key,label) => icons[key]+" "+label.replace(/^🎬\s*/,"");
 const compact = (s, limit = 26) => {
   const glyphs = Array.from(String(s).replace(/\s+/g," ").trim());
   return glyphs.length > limit ? glyphs.slice(0,limit-1).join("")+"…" : glyphs.join("");
 };
 const cardRoutes = new Set([
   "market", "movies", "myMovies", "library", "wallet", "stars", "daily",
-  "refer", "sell", "seller", "support", "queue", "admin"
+  "refer", "sell", "seller", "support", "queue", "admin", "more"
 ]);
 const categoryNames = {
   "Telegram Bots":"Bots", "Website Templates":"Websites", "Source Codes":"Code",
@@ -209,8 +216,7 @@ export async function notifyFile(store, api, owner, user, op, id) {
               p.ask +
               " credits added."
             : status(p)) +
-          "\n" +
-          escape(p.reason),
+          (publicFile(p) || !p.reason ? "" : "\n"+escape(p.reason)),
         reply_markup: {
           inline_keyboard: [[button("My sales", "seller")]],
         },
@@ -263,14 +269,16 @@ export async function native({
   const choice = !q && current?.find((b) => b.text === m.text)?.data;
   const [selection, id, price, revision] = (choice || q?.data || "").split(":");
   if (choice) arg = id;
-  const entry = [...menu, ...legacyMenu]
-    .flat()
-    .find(([p, name]) => [name, translate(p, name), translate(p, name).replace(/^🎬\s*/, ""), labelFor(p, translate(p, name))].includes(m.text));
+  const entry = [...menu, ...previousMenu, ...legacyMenu].flat().find(([key,label]) => {
+    const local = translate(key,label);
+    return [label,local,local.replace(/^🎬\s*/,""),labelFor(key,local),
+      icons[key] && menuLabel(key,local)].filter(Boolean).includes(m.text);
+  });
   const route = q
     ? op
     : choice
       ? selection
-      : ["Admin Panel","⚙️ Admin Panel","Admin"].includes(m.text) && reviewer
+      : ["Admin Panel","⚙️ Admin Panel","Admin","⚙ Admin"].includes(m.text) && reviewer
         ? "admin"
         : cmd?.startsWith("/") && Object.hasOwn(keys, cmd.slice(1))
           ? keys[cmd.slice(1)]
@@ -285,7 +293,7 @@ export async function native({
       route?.startsWith("a_") ||
       !!current);
   const card = cardRoutes.has(route) ? route :
-    ({movieList:"movies", item:"market", ledger:"wallet", mine:"seller",
+    ({movieList:"movies", catalog:"market", item:"market", ledger:"wallet", mine:"seller",
       a_movies:"movies", review:"queue"})[route];
   if (card && !usingPanel) {
     const post = send;
@@ -347,9 +355,8 @@ export async function native({
   const purchases = u.library.filter(l => !l.refunded);
   const films = purchases.filter(l => l.kind === "movie").length;
   const units = (number, word) => number+" "+word+(number===1 ? "" : "s");
-  const menuTitle =
-    "<b>" + escape(compact(u.name,24)) + "</b>  ·  <b>" + units(u.balance,"credit") + "</b>" +
-    "\n" + units(purchases.length-films,"file") + "  ·  " + units(films,"movie");
+  const menuTitle = "<b>"+escape(compact(u.name,28))+"</b>   ·   "+units(u.balance,"credit")+
+    "\n"+units(purchases.length-films,"file")+"   /   "+units(films,"movie");
   if (
     flow &&
     route &&
@@ -362,12 +369,12 @@ export async function native({
     });
     const keyboard = menu.map((row) =>
       row.map(([p, name, style]) => ({
-        text: translate(p, name).replace(/^🎬\s*/, ""),
+        text: menuLabel(p, translate(p,name)),
         style: style || "primary",
       })),
     );
     if (state.admin?.perms.includes("review"))
-      keyboard.push([{ text: "Admin", style: "success" }]);
+      keyboard.at(-1).push({ text: "⚙ Admin", style: "primary" });
     if (q)
       await api("deleteMessage", {
         chat_id: key,
@@ -380,6 +387,14 @@ export async function native({
       reply_markup: {keyboard, resize_keyboard:true, is_persistent:true}
     });
   }
+  if (route === "more") {
+    const extra = (key,label) => button(translate(key,label),key==="daily" ? "daily:"+u.rev : key);
+    return send("<b>"+units(u.balance,"credit")+"</b>  ·  <code>"+u.id+"</code>",[
+      [extra("daily","Daily Bonus"),extra("refer","Invite")],
+      [extra("seller","My Sales"),extra("support","Help")],
+      home,
+    ]);
+  }
   if (["movies","myMovies","movieList","movie"].includes(route)) {
     const mine = route === "myMovies";
     const list = state.movies.filter(x => mine ? owned(x.id) : !x.hidden).reverse();
@@ -391,7 +406,7 @@ export async function native({
           : mine ? "No purchases yet." : "No movies yet.",
         ...pageRows(list,arg,x=>button(compact(x.name,30)+(owned(x.id) ? " · Watch" : ""),
           (mine ? "movieGet:" : "movie:")+x.id),mine ? "myMovies" : "movieList"),
-        [button(mine ? "Movies" : "My movies",mine ? "movies" : "myMovies")],
+        [button(mine ? "Movies" : "My Movies",mine ? "movies" : "myMovies"),button("Library","library")],
       );
     }
     const movie = list[index], code = movie.id;
@@ -540,24 +555,49 @@ export async function native({
       ...list
         .slice(0, 15)
         .map((p) => [
-          button(compact(p.name,21) + " · " + p.current + " credits", "item:" + p.id),
+          button(compact(p.name,32), "item:" + p.id),
         ]),
       [button("Search again", "find")],
     );
   }
+  if (route === "market" || route === "library") {
+    const mine = route === "library";
+    const files = state.products.filter(p=>mine ? owned(p.id) : publicFile(p) && !owned(p.id)).reverse();
+    const library = button("Library","library");
+    const myMovies = button("My Movies","myMovies");
+    const search = button("Search","find");
+    if (!files.length) {
+      if (mine) return send(films ? "<b>"+units(films,"movie")+"</b>" : "No saved files yet.",
+        [[button("Files","market"),myMovies],home]);
+      return send(state.products.some(p=>publicFile(p) && owned(p.id))
+        ? "All available files are in your library." : "No files available yet.",
+        [[library,search],home]);
+    }
+    const i=Math.max(0,Math.min(files.length-1,Math.floor(Number(arg)||0)));
+    const p=files[i];
+    const heading="<b>"+escape(p.name)+"</b>";
+    const meta=[p.category,p.file?.split(".").at(-1)?.toUpperCase()].filter(Boolean).map(escape).join("  ·  ");
+    const cost=mine ? "" : "\n"+(p.current ? "<b>"+units(p.current,"credit")+"</b>" : "<b>Free</b>")+"  ·  Balance "+u.balance;
+    const nav=[];
+    if (i) nav.push(button("‹ Prev",route+":"+(i-1)));
+    if (!mine && files.length>1) nav.push(button("All files","catalog:"+Math.floor(i/6)));
+    if (i+1<files.length) nav.push(button("Next ›",route+":"+(i+1)));
+    return send(heading+"\n"+meta+cost+(files.length>1 ? "   ·   "+(i+1)+"/"+files.length : ""),[
+      mine ? [green("Download","get:"+p.id),myMovies] : [green("Details","item:"+p.id), search],
+      ...(nav.length ? [nav] : []),
+      [mine ? button("Files","market") : library,...home],
+    ]);
+  }
   if (
-    route === "market" ||
-    route === "library" ||
+    route === "catalog" ||
     route === "seller" ||
     route === "queue"
   ) {
     const list = state.products
       .filter((p) =>
-        route === "market"
-          ? publicFile(p)
-          : route === "library"
-            ? owned(p.id)
-            : route === "seller"
+        route === "catalog"
+          ? publicFile(p) && !owned(p.id)
+          : route === "seller"
               ? p.seller === u.id
               : allowed(p),
       )
@@ -567,13 +607,11 @@ export async function native({
     const pages = Math.ceil(list.length/6);
     const page = Math.min(pages,1+Math.max(0,Math.floor(Number(arg)||0)));
     const summary = list.length ? {
-      market: u.balance+" credits",
-      library: list.length+" saved",
+      catalog: units(list.length,"file"),
       queue: list.length+" pending",
       seller: list.length+" submitted",
     }[route] : {
-      market: "No files yet.",
-      library: "No purchases yet.",
+      catalog: "No new files.",
       queue: "No pending files.",
       seller: "No submissions yet.",
     }[route];
@@ -584,19 +622,15 @@ export async function native({
         arg,
         (p) =>
           button(
-            route === "library" ? "↓  "+compact(p.name,30) :
-            compact(p.name,21)+"  ·  "+(route === "seller" ? status(p)
-              : route === "queue" ? p.ask+" credits"
-              : owned(p.id) ? "Owned" : p.current ? p.current+" credits" : "Free"),
-            { market: "item", library: "get", seller: "mine", queue: "review" }[
-              route
-            ] +
+            route === "catalog" ? compact(p.name,32) :
+              compact(p.name,21)+"  ·  "+(route==="seller" ? status(p) : units(p.ask,"credit")),
+            { catalog:"item",seller:"mine",queue:"review" }[route] +
               ":" +
               p.id,
           ),
         route,
       ),
-      ...(route === "market"
+      ...(route === "catalog"
         ? [[button("Search", "find")]]
         : route === "queue"
           ? [[button("Admin Panel", "admin")]]
@@ -627,7 +661,7 @@ export async function native({
                 ),
               ],
             ];
-    const files = state.products.filter(publicFile).reverse();
+    const files = state.products.filter(x=>publicFile(x) && !owned(x.id)).reverse();
     const index = files.findIndex(x=>x.id===id);
     const meta = [p.category, p.version && "v"+p.version,
       p.file?.includes(".") && p.file.split(".").at(-1).toUpperCase(),
@@ -641,7 +675,7 @@ export async function native({
       (u.balance < p.current && !owned(id) ? "\nYou need "+(p.current-u.balance)+" more credits." : "") +
       "</blockquote>\n<b>License</b>  ·  " + escape(p.license),
       ...rows,
-      browse(files,index,"item","market","All files"),
+      index<0 ? [button("Library","library")] : browse(files,index,"item","catalog","All files"),
     );
   }
   if (route === "pay" || route === "get") {
@@ -763,14 +797,12 @@ export async function native({
           button("Movies", "a_movies"),
           green("Upload movie", "a_uploadMovie"),
         ],
-        [button("Members", "a_users"), button("Payments", "a_payments")],
-        [
-          button("Credit rates", "a_rates"),
-          button("Settings", "a_settings"),
-        ],
-        [button("Broadcasts", "a_news"), button("Activity", "a_log")],
+        [button("Members","a_users"),button("Credit rates","a_rates"),button("Tools","a_tools")],
       );
     }
+    if (route === "a_tools") return panel("<b>Store tools</b>",
+      [button("Payments","a_payments"),button("Settings","a_settings")],
+      [button("Broadcasts","a_news"),button("Activity","a_log")]);
     if (route === "a_movies")
       return panel(
         "<b>Movies</b> · " +

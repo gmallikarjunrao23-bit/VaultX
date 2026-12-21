@@ -26,12 +26,10 @@ async function api(method, body) {
   if (!r.ok) throw Object.assign(new Error(method), {code:r.error_code});
   return r.result;
 }
-// Each illustration has a motion and a still edition. Cache Telegram file IDs
-// separately because Telegram cannot reuse an animation ID as a photo.
+// Use photos to keep Telegram playback controls away from the type.
 const fitsCaption = text => text.replace(/<[^>]*>/g,"").replace(/&(amp|lt|gt);/g,"_").length <= 1024;
 const cardIds = new Map();
 const editions = [
-  ["sendAnimation", "animation", "mp4", "video/mp4"],
   ["sendPhoto", "photo", "png", "image/png"],
 ];
 
@@ -45,7 +43,7 @@ async function sendCard(name, chat_id, caption, reply_markup, previous) {
       const method = previous ? "editMessageMedia" : sendMethod;
       try {
         const cached = cardIds.get(asset);
-        const existing = field === "animation" ? previous?.animation : previous?.photo?.at(-1);
+        const existing = previous?.photo?.at(-1);
         if (cached && existing?.file_id === cached) {
           return await api("editMessageCaption", {...body,message_id:previous.message_id});
         }
@@ -62,7 +60,7 @@ async function sendCard(name, chat_id, caption, reply_markup, previous) {
           request.set(previous ? "art" : field,new Blob([readFileSync(file)],{type:mime}),asset);
         }
         const sent = await api(method, request);
-        const media = field === "animation" ? sent?.animation : sent?.photo?.at(-1);
+        const media = sent?.photo?.at(-1);
         if (media?.file_id) cardIds.set(asset, media.file_id);
         return sent;
       } catch (err) {
@@ -82,12 +80,12 @@ export async function member(user_id, channel = CHANNEL) {
   );
 }
 const sections =
-  "market sell wallet daily refer library seller support movies myMovies".split(
+  "market sell wallet daily refer library seller support movies myMovies more".split(
     " ",
   );
 const labels = {
-  te: "ఫైళ్లు కొనండి|ఫైళ్లు అమ్మండి|నా క్రెడిట్లు|రోజువారీ బోనస్|ఆహ్వానించండి|నా ఫైళ్లు|నా అమ్మకాలు|సహాయం|🎬 సినిమాలు|నా సినిమాలు",
-  hi: "फ़ाइल खरीदें|फ़ाइल बेचें|मेरे क्रेडिट|दैनिक बोनस|आमंत्रण|मेरी फ़ाइलें|मेरी बिक्री|सहायता|🎬 फ़िल्में|मेरी फ़िल्में",
+  te: "ఫైళ్లు కొనండి|ఫైళ్లు అమ్మండి|నా క్రెడిట్లు|రోజువారీ బోనస్|ఆహ్వానించండి|నా ఫైళ్లు|నా అమ్మకాలు|సహాయం|🎬 సినిమాలు|నా సినిమాలు|మరిన్ని",
+  hi: "फ़ाइल खरीदें|फ़ाइल बेचें|मेरे क्रेडिट|दैनिक बोनस|आमंत्रण|मेरी फ़ाइलें|मेरी बिक्री|सहायता|🎬 फ़िल्में|मेरी फ़िल्में|और",
 };
 const cb = (text, callback_data) => ({
   text,

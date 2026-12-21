@@ -2,8 +2,8 @@ FROM node:24-bookworm-slim AS design
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends librsvg2-bin ffmpeg fontconfig && rm -rf /var/lib/apt/lists/*
 COPY fonts/ /usr/local/share/fonts/vaultx/
-RUN fc-cache -f && fc-match Outfit | grep -i outfit && fc-match "Space Grotesk" | grep -i space
-COPY artwork.png banners.js package.json ./
+RUN fc-cache -f && fc-match "DM Serif Display" | grep -i dmserifdisplay && fc-match "Space Grotesk" | grep -i space
+COPY artwork*.png banners.js package.json ./
 RUN node banners.js
 COPY *.js ./
 COPY catalog catalog

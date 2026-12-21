@@ -115,11 +115,9 @@ try {
   assert.match(menu.text, /5 credits/);
   assert.match(menu.text, /0 files/);
   assert.deepEqual(menu.reply_markup.keyboard.map(row=>row.map(b=>b.text)), [
-    ["Buy files","Movies"],
-    ["My files","My movies"],
-    ["Credits","Daily bonus"],
-    ["Sell a file","My sales"],
-    ["Invite","Help"],
+    ["🗂 Files","🎬 Movies"],
+    ["📚 Library","💳 Credits"],
+    ["📤 Sell","☰ More"],
   ]);
   // Previously issued reply keyboards stay valid after the design update.
   assert.match((await chat(uid, "🎁 Daily Bonus")).text, /\+1 credit/);
@@ -137,7 +135,7 @@ try {
   const ownerMenu = await chat(key, null, "accept:en", 87);
   const buttons = (body) =>
     body.reply_markup.keyboard.flat().map((b) => b.text);
-  assert.ok(buttons(ownerMenu).includes("Admin"));
+  assert.ok(buttons(ownerMenu).includes("⚙ Admin"));
   const begin = calls.length;
   const admin = await chat(key, "⚙️ Admin Panel");
   assert.match(admin.text, /member/);
@@ -205,7 +203,7 @@ try {
   const list = await chat(viewer,{photo:[{file_id:"posterA"}]},all.callback_data,201);
   assert.match(list.text,/50 credits each/);
   if (process.env.CHECK_CARDS) {
-    assert.equal(list.animation.name,"movies.mp4");
+    assert.equal(list.photo.name,"movies.png");
     assert.equal(+list.message_id,201);
   }
   const view = await chat(viewer,{animation:{file_id:"titles"}},
@@ -229,10 +227,22 @@ try {
   assert.match(copy.copy_text.text,/^https:\/\/t.me\/VaultXTestBot\?start=/);
   const sell = await chat(viewer,"Sell a file");
   assert.match(sell.text,/1\/6 · File/);
+  const shopper = 888112;
+  await chat(shopper,"/start");
+  await chat(shopper,null,"accept:en");
+  const store = await chat(shopper,"🗂 Files");
+  assert.ok(store.reply_markup.inline_keyboard.flat().some(b=>b.text==="Search"));
+  const extra = await chat(shopper,"☰ More");
+  const daily = extra.reply_markup.inline_keyboard[0][0].callback_data;
+  assert.match(daily,/^daily:\d+$/);
+  assert.match((await chat(shopper,{photo:[{file_id:"extra"}]},daily)).text,/\+1 credit/);
+  const saved = await chat(shopper,"📚 Library");
+  assert.ok(saved.reply_markup.inline_keyboard.flat().some(b=>b.callback_data==="myMovies"));
   if (process.env.CHECK_CARDS) {
+    assert.ok(!calls.some(c=>c.method==="sendAnimation"));
     const files = calls.map(c => c.body.animation?.name || c.body.photo?.name);
-    for (const section of ["home", "admin", "wallet", "daily", "movies", "stars"])
-      assert.ok(files.includes(section + (section === "daily" ? ".png" : ".mp4")), "Missing " + section);
+    for (const section of ["home", "admin", "wallet", "daily", "movies", "stars", "market", "more", "library"])
+      assert.ok(files.includes(section + ".png"), "Missing " + section);
   }
   assert.ok(!JSON.stringify(calls).includes("web_app"));
   console.log(
